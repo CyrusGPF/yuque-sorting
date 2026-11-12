@@ -1,6 +1,13 @@
 # yuque-sorting
 
-yuque-sorting is the desktop Obsidian companion for current YuqueOut exports.
+yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https://github.com/CyrusGPF/chrome-extension-yuque) 使用的桌面端 Obsidian 插件。两个插件共同用于将语雀文档迁移到 Obsidian，并在 Obsidian 中提供类似语雀目录的使用体验。
+
+配套的浏览器扩展复刻自 [Navyum/chrome-extension-yuque](https://github.com/Navyum/chrome-extension-yuque)，并根据个人使用需求修改了源码，增加了与本插件配合所需的导出身份和顺序清单。
+
+| 项目 | 负责的工作 |
+|------|------------|
+| [chrome-extension-yuque（浏览器扩展）](https://github.com/CyrusGPF/chrome-extension-yuque) | 从语雀导出文档、附件、目录层级、稳定 GUID 和 `_yuque_order.json` 顺序清单 |
+| [yuque-sorting（本插件）](https://github.com/CyrusGPF/yuque-sorting) | 在 Obsidian 中手动恢复语雀目录顺序，并提供拖拽排序和文件夹笔记显示 |
 
 完整中文操作手册请参阅：[YuqueOut 与 Yuque Sorting 使用说明](./使用说明.md)。
 
