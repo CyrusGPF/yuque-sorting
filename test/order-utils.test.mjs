@@ -396,12 +396,14 @@ test("drop execution defers authoritative order mutation until rename succeeds",
 test("drag cancellation clears only transient UI state", async () => {
   const source = await readFile(new URL("../main.ts", import.meta.url), "utf8");
   const clearStart = source.indexOf("private clearDragState(): void");
-  const dropStart = source.indexOf("private async handleDrop", clearStart);
+  const clearEnd = source.indexOf("\n  }", clearStart);
   assert.notEqual(clearStart, -1);
-  assert.notEqual(dropStart, -1);
+  assert.ok(clearEnd > clearStart);
+  const body = source.slice(clearStart, clearEnd);
+  assert.match(body, /this\.clearDropFeedback\(\)/);
   assert.doesNotMatch(
-    source.slice(clearStart, dropStart),
-    /orderByFolder|removeGuidFromOrders|relocateGuid|moveGuid|saveData/,
+    body,
+    /orderByFolder|removeGuidFromOrders|relocateGuid|moveGuid|saveData|commitMove|journal/,
   );
 });
 

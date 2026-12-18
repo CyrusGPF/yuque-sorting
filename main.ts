@@ -57,6 +57,10 @@ import type { CopyChoice, LocalRuntime, DiskEntry } from "./src/local-copy";
 import { sourceTransfer, yamlObject } from "./src/local-source";
 import { renderManifestRestoreView } from "./src/manifest-restore-view";
 import { mergeOrderData, validateStoredOrderData } from "./src/order-data-sync";
+import { OrderJournal, inverseAnchor, validateApplied } from "./src/order-journal";
+import { applyBatch, auditIndex, diffIndex, validateTombstones } from "./src/structure-log";
+import type { Rename } from "./src/structure-log";
+import type { Move } from "./src/order-journal";
 const MANIFEST_NAME = "_yuque_order.json";
 const GUID_FRONTMATTER_KEY = "guid";
 
@@ -78,6 +82,10 @@ interface GuidBackupFile {
 }
 
 interface OrderData {
+  tombstones?: Record<string,string>;
+  generations?: Record<string,string>;
+  appliedMoves?: string[];
+  moveClock?: number;
   version: 2;
   settings: OrderSettings;
   orderByFolder: Record<string, string[]>;
@@ -336,11 +344,659 @@ class IdentitySelectionModal extends Modal {
 
 export default class YqOrderDragPlugin extends Plugin {
   data!: OrderData;
+  private journal = new OrderJournal({
+    read: () => this.app.loadLocalStorage?.("yuque-sorting-checkpoint-v1"),
+    write: (value) => {
+      if (JSON.stringify(value).length < 512000) this.app.saveLocalStorage?.("yuque-sorting-checkpoint-v1", value);
+    },
+  });
+  private journalRevision = 0;
+  private structurePending = false;
+  private renames: Rename[] = [];
+  private operationId(): string {
+    return createGuid("f", 72).slice(2) + createGuid("f", 72).slice(2);
+  }
+
+  private changedTree(rename?: Rename): void {
+    if (
+      this.usesJournal &&
+      (this.data.settings.persistOrderOnCreateDelete || this.dropInProgress || this.undoInProgress)
+    ) {
+      this.structurePending = true;
+      if (rename) this.renames.push(rename);
+    }
+    this.queueSave();
+  }
+
+  // A rename can leave both order arrays unchanged. Capture that intent along
+  // with the final path and placement after all related vault events settle.
+  private async saveStructure(base: OrderData, raw: string): Promise<void> {
+    const count = this.renames.length;
+    const desired = this.cloneOrderData(this.data);
+    const changes = diffIndex(base, desired, this.renames.slice(0, count));
+    if (!changes.length) {
+      this.structurePending = false;
+      this.renames.splice(0, count);
+      return;
+    }
+    const id = this.operationId(),
+      device = this.deviceId();
+    const preview = applyBatch(base, {
+      version: 2,
+      kind: "STRUCTURE",
+      id,
+      device,
+      changes,
+      clock: 1,
+      time: Date.now(),
+    });
+    if (!preview) throw Error("结构变化无法安全合并，已保留本地修改");
+    const equivalent = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+      Object.keys(a).length === Object.keys(b).length &&
+      Object.keys(a).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+    if (
+      !equivalent(preview.orderByFolder, desired.orderByFolder) ||
+      !equivalent(preview.fileGuids, desired.fileGuids) ||
+      !equivalent(preview.folderGuids, desired.folderGuids)
+    )
+      throw Error("结构变更包含其他顺序调整，请先检查目录");
+    const before = JSON.stringify(this.data);
+    this.structurePending = false;
+    try {
+      await this.journal.batch(
+        this.app.vault.adapter,
+        this.journalDir(),
+        id,
+        device,
+        { kind: "STRUCTURE", changes },
+        () => this.assertSyncIdle(),
+      );
+    } catch (error) {
+      this.structurePending = true;
+      throw error;
+    }
+    this.renames.splice(0, count);
+    const projected = this.journal.project(this.parseOrderData(raw));
+    if (this.journal.skipped.has(id)) new Notice("结构记录有冲突，已保留两份记录。请在排序历史中核对。", 10000);
+    if (before === JSON.stringify(this.data)) {
+      this.data.orderByFolder = projected.orderByFolder;
+      this.data.fileGuids = projected.fileGuids;
+      this.data.folderGuids = projected.folderGuids;
+      if (!equivalent(projected.fileGuids, desired.fileGuids)) this.guidByPath.clear();
+    }
+    this.data.tombstones = projected.tombstones;
+    this.data.generations = projected.generations;
+    this.data.appliedMoves = projected.appliedMoves;
+    this.data.moveClock = projected.moveClock;
+    this.storageBaseline = this.cloneOrderData(projected);
+    this.journalRevision = this.journal.revision;
+    this.refreshExplorer();
+  }
+
+  private deviceToken = "";
+
+  private deviceId(): string {
+    if (!this.deviceToken) {
+      const key = "yuque-sorting-device-v1";
+      let saved: unknown;
+      try {
+        saved = this.app.loadLocalStorage?.(key);
+      } catch {
+        /* use a session id */
+      }
+      this.deviceToken =
+        typeof saved === "string" && /^[A-Za-z0-9]{12,40}$/.test(saved)
+          ? saved
+          : createGuid("f", 72).slice(2) + createGuid("f", 72).slice(2);
+      if (saved !== this.deviceToken) {
+        try {
+          this.app.saveLocalStorage?.(key, this.deviceToken);
+        } catch {
+          /* no global device preference */
+        }
+      }
+    }
+    return this.deviceToken;
+  }
+
+  private journalDir(): string {
+    return normalizePath(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+  }
+
+  private get usesJournal(): boolean {
+    return (
+      !!this.app?.vault?.adapter?.list &&
+      (this.sharesOrder || this.journal.history.length > 0 || this.journal.archive.packs.length > 0)
+    );
+  }
+
+  private async scanJournal(verify = false): Promise<void> {
+    const io = this.app.vault.adapter;
+    if (!io?.list) return;
+    const previous = this.journal.invalid;
+    await this.journal.scan(io, this.journalDir(), verify);
+    if (this.journal.archive.retired.size && this.journal.archive.retired.has(this.deviceId())) {
+      this.deviceToken = this.operationId();
+      try {
+        this.app.saveLocalStorage?.("yuque-sorting-device-v1", this.deviceToken);
+      } catch {
+        /* session-only storage */
+      }
+    }
+    if (!previous && this.journal.invalid) new Notice("部分排序记录不完整，已暂停调序。请检查排序历史。");
+  }
+
+  private async commitMove(
+    folder: string,
+    source: string,
+    target: string,
+    before: boolean,
+    inverseOf?: string,
+  ): Promise<void> {
+    if (!this.usesJournal) {
+      this.data.orderByFolder[folder] = moveGuid(this.data.orderByFolder[folder] || [], source, target, before);
+      await this.forceSave();
+      this.refreshExplorer();
+      return;
+    }
+    await this.flushSave();
+    await this.withStorageLock(async () => {
+      this.assertSyncIdle();
+      await this.scanJournal();
+      const raw = await this.readOrderDataRaw();
+      if (
+        this.storageState !== "ready" ||
+        raw === null ||
+        raw !== this.storageRaw ||
+        this.journalRevision !== this.journal.revision ||
+        !this.storageBaseline ||
+        JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)
+      ) {
+        throw new Error("目录已变化，请检查同步后的排序数据再重试");
+      }
+      const previous = this.data.orderByFolder[folder] || [];
+      if (
+        previous.includes(source) &&
+        previous.includes(target) &&
+        source !== target &&
+        previous.indexOf(source) === previous.indexOf(target) + (before ? -1 : 1)
+      )
+        return;
+      const op = await this.journal.append(
+        this.app.vault.adapter,
+        this.journalDir(),
+        createGuid("f", 72).slice(2) + createGuid("f", 72).slice(2),
+        this.deviceId(),
+        folder,
+        previous,
+        source,
+        target,
+        before,
+        () => this.assertSyncIdle(),
+        inverseOf,
+      );
+      const projected = this.journal.project(this.parseOrderData(raw));
+      if (this.journal.skipped.has(op.id)) throw new Error("项目已变化，请重新检查排序");
+      // Preserve concurrent vault changes that arrived during the disk write.
+      if (this.data.orderByFolder[folder] === previous) {
+        this.data.orderByFolder[folder] = projected.orderByFolder[folder];
+      } else {
+        const items = this.data.orderByFolder[folder];
+        if (items?.includes(source) && items.includes(target))
+          this.data.orderByFolder[folder] = moveGuid(items, source, target, before);
+      }
+      this.data.appliedMoves = projected.appliedMoves;
+      this.data.moveClock = projected.moveClock;
+      this.storageBaseline = projected;
+      this.journalRevision = this.journal.revision;
+      this.refreshExplorer();
+    });
+  }
+
+  private async saveCompatibilitySnapshot(): Promise<void> {
+    await this.flushSave();
+    await this.withStorageLock(async () => {
+      this.assertSyncIdle();
+      await this.scanJournal();
+      const raw = await this.readOrderDataRaw();
+      if (
+        this.storageState !== "ready" ||
+        !raw ||
+        raw !== this.storageRaw ||
+        this.journal.invalid ||
+        this.journalRevision !== this.journal.revision ||
+        this.journal.skipped.size ||
+        JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)
+      ) {
+        throw new Error("存在未处理的变化或记录，请检查同步后重试");
+      }
+      const existing = this.parseOrderData(raw);
+      if (
+        !this.data.appliedMoves?.length ||
+        JSON.stringify(existing.appliedMoves) === JSON.stringify(this.data.appliedMoves)
+      )
+        return;
+      const next = JSON.stringify(this.data, null, 2);
+      const adapter = this.app.vault.adapter;
+      if (!adapter.process) throw new Error("当前存储不支持安全写入快照");
+      await this.backUpOrderData(raw);
+      await adapter.process(this.orderDataPath(), (value) => {
+        this.assertSyncIdle();
+        if (value !== raw || JSON.stringify(this.data, null, 2) !== next)
+          throw new Error("生成快照期间顺序已变化");
+        return next;
+      });
+      this.storageRaw = next;
+      this.storageBaseline = JSON.parse(next) as OrderData;
+    });
+  }
+
+  private async rebuildFromArchive(id: string): Promise<void> {
+    await this.withStorageLock(async () => {
+      this.assertSyncIdle();
+      if (this.storageState === "ready" || this.storageConflict || this.saveDirty || this.hasTrustedMemoryData)
+        throw Error("请先处理本地修改或使用内存恢复");
+      await this.scanJournal(true);
+      const pack = this.journal.archive.packs[0];
+      if (!pack || pack.id !== id || this.journal.invalid) throw Error("归档不完整或已变化");
+      const raw = await this.readOrderDataRaw();
+      if (raw !== this.storageRaw && raw !== this.rejectedStorageRaw) throw Error("配置已变化");
+      if (raw !== null) {
+        let valid = true;
+        try {
+          this.parseOrderData(raw);
+        } catch {
+          valid = false;
+        }
+        if (valid) throw Error("检测到有效配置，请重新加载");
+        const backup = await this.backUpOrderData(raw);
+        if ((await this.app.vault.adapter.read(backup)) !== raw) throw Error("原配置备份失败");
+      }
+      const state = this.journal.project(this.normalizeData(JSON.parse(JSON.stringify(pack.state))));
+      if (this.journal.skipped.size) throw Error("仍有待匹配操作，暂不重建");
+      auditIndex(state);
+      const next = JSON.stringify(state, null, 2);
+      const io = this.app.vault.adapter;
+      if ((await this.readOrderDataRaw()) !== raw) throw Error("恢复前配置已变化");
+      this.assertSyncIdle();
+      if (raw !== null) {
+        if (!io.process) throw Error("存储不支持安全替换");
+        await io.process(this.orderDataPath(), (value) => {
+          this.assertSyncIdle();
+          if (value !== raw) throw Error("恢复时配置已变化");
+          return next;
+        });
+      } else await io.write(this.orderDataPath(), next);
+      if ((await this.readOrderDataRaw()) !== next) throw Error("恢复后回读异常，请检查同步");
+      await this.acceptExternalOrderData(next);
+    });
+  }
+
+  private maintaining = false;
+  private maintenanceIssue = "";
+  private async maintainHistory(
+    action: "auto" | "create" | "verify" | "collect" | "retire" | "restore" | "resolve",
+    target = "",
+  ): Promise<string> {
+    if (this.maintaining) throw Error("正在检查历史");
+    this.maintaining = true;
+    try {
+      await this.checkExternalOrderData();
+      return await this.withStorageLock(async () => {
+        const io = this.app.vault.adapter,
+          dir = this.journalDir(),
+          archive = this.journal.archive;
+        const idle = () => {
+          this.assertSyncIdle();
+          if (
+            this.storageState !== "ready" ||
+            this.saveDirty ||
+            this.identityMaintenanceInProgress ||
+            this.transferInProgress ||
+            this.structurePending
+          )
+            throw Error("请等待本地操作完成");
+        };
+        idle();
+        await this.scanJournal(action !== "auto");
+        const raw = await this.readOrderDataRaw();
+        if (
+          this.journal.invalid ||
+          !raw ||
+          raw !== this.storageRaw ||
+          this.journalRevision !== this.journal.revision ||
+          JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)
+        )
+          throw Error("排序数据尚未稳定或校验失败");
+        auditIndex(this.data);
+        if (action === "resolve") {
+          const record = this.journal.history.find((o) => o.id === target);
+          if (!record || (record.version === 2 && record.kind === "RESOLVE") || !this.journal.skipped.has(target))
+            throw Error("待处理状态已变化，请重新检查");
+          await this.journal.batch(
+            io,
+            dir,
+            this.operationId(),
+            this.deviceId(),
+            { kind: "RESOLVE", ignored: target },
+            idle,
+          );
+          await this.acceptExternalOrderData(raw);
+          return "已记录保留当前结果的选择";
+        }
+        if (this.journal.skipped.size) throw Error("仍有待匹配操作，请检查历史");
+        if (action === "verify") return "已校验排序、路径映射、删除标记、日志和快照";
+        const device = this.deviceId(),
+          ops = this.journal.history;
+        if (action === "retire") {
+          if (target === device || !archive.known(ops).has(target)) throw Error("无法移除此设备");
+          await archive.retire(io, dir, target, idle);
+          return "已移除设备，原有记录保留";
+        }
+        if (action === "restore") {
+          const pack = archive.packs.find((p) => p.id === target);
+          if (!pack) throw Error("快照已变化");
+          await this.journal.batch(
+            io,
+            dir,
+            this.operationId(),
+            device,
+            { kind: "REVERT", snapshot: target, orders: pack.state.orderByFolder },
+            idle,
+          );
+          await this.acceptExternalOrderData(raw);
+          return "已恢复仍在原目录中的项目顺序";
+        }
+        if (action === "create" || (action === "auto" && archive.due(ops))) {
+          await archive.create(io, dir, device, this.data, ops, idle);
+          await this.scanJournal(true);
+          if (this.journal.invalid || ops !== this.journal.history) throw Error("归档后发现变化，稍后重试");
+          this.journalRevision = this.journal.revision;
+        }
+        if ((await this.readOrderDataRaw()) !== raw) throw Error("配置已更新，暂缓确认");
+        await archive.acknowledge(io, dir, device, this.data, idle);
+        this.maintenanceIssue = "";
+        if (action === "create") return "已生成并校验快照";
+        if (action === "auto" && !archive.packs.length) return "";
+        const count = await archive.collect(io, dir, this.data, ops, idle);
+        if (count) {
+          await this.scanJournal();
+          if (
+            this.journalRevision !== this.journal.revision &&
+            !this.syncBusy &&
+            (await this.readOrderDataRaw()) === raw
+          )
+            await this.acceptExternalOrderData(raw);
+        }
+        return count ? "已清理 " + count + " 个冗余文件" : "没有满足安全清理条件的文件";
+      });
+    } finally {
+      this.maintaining = false;
+    }
+  }
+
+  async openHistory(): Promise<void> {
+    await this.checkExternalOrderData();
+    const modal = new Modal(this.app);
+    modal.setTitle("多设备排序与历史");
+    const ops = this.journal.history;
+    const device = this.deviceId();
+    const state =
+      this.storageState !== "ready"
+        ? "等待有效配置或冲突处理"
+        : this.syncBusy
+          ? "同步中"
+          : this.fastNoteSync?.websocket?.isAuth
+            ? "已连接同步服务"
+            : "本地或离线";
+    const snapshots = this.storageBaseline?.appliedMoves?.length || 0;
+    modal.contentEl.createEl("p", {
+      text: `${state} · 本机 ${device.slice(-6)} · 共 ${ops.length} 条操作 · 已纳入当前顺序 ${snapshots} 条`,
+    });
+    modal.contentEl.createEl("p", {
+      text: `待匹配 ${this.journal.skipped.size} 条 · 异常 ${this.journal.invalid} 条。这里只显示本机已收到的记录，无法确认其他设备是否已接收。`,
+    });
+    if (
+      snapshots &&
+      this.storageState === "ready" &&
+      !this.syncBusy &&
+      !this.journal.invalid &&
+      !this.journal.skipped.size
+    ) {
+      new Setting(modal.contentEl)
+        .setName("保存兼容快照")
+        .setDesc("将当前顺序写入 data.json，保留增量历史和旧配置备份。")
+        .addButton((b) =>
+          b.setButtonText("保存快照").onClick(() => {
+            new ConfirmActionModal(
+              this.app,
+              "保存兼容快照",
+              "请先确认各设备已完成同步。快照只包含本机已收到的排序。",
+              "保存",
+              (ok) => {
+                if (!ok) return;
+                modal.close();
+                void this.saveCompatibilitySnapshot()
+                  .then(() => new Notice("兼容快照已是最新"))
+                  .catch((error) => new Notice(String(error)));
+              },
+            ).open();
+          }),
+        );
+    }
+    if (this.usesJournal) {
+      const archive = this.journal.archive;
+      const latest = archive.packs[0];
+      if (latest && this.storageState !== "ready" && !this.hasTrustedMemoryData && !this.storageConflict) {
+        new Setting(modal.contentEl).setName("用归档重建排序数据").addButton((b) =>
+          b.setButtonText("重建").onClick(() => {
+            new ConfirmActionModal(
+              this.app,
+              "重建排序配置",
+              "请确认云端已无法恢复原配置。恢复最近的排序、路径和后续操作，其他设置使用默认值，损坏配置将先备份。",
+              "重建",
+              (ok) => {
+                if (!ok) return;
+                modal.close();
+                void this.rebuildFromArchive(latest.id)
+                  .then(() => new Notice("已从归档恢复排序"))
+                  .catch((e) => new Notice(String(e)));
+              },
+            ).open();
+          }),
+        );
+      }
+      const action = (
+        title: string,
+        description: string,
+        kind: "create" | "verify" | "collect" | "retire" | "restore",
+        target = "",
+      ) => {
+        new Setting(modal.contentEl)
+          .setName(title)
+          .setDesc(description)
+          .addButton((b) =>
+            b
+              .setButtonText(
+                { create: "创建", verify: "检查", collect: "清理", retire: "移除", restore: "恢复" }[kind],
+              )
+              .onClick(() => {
+                const run = () => {
+                  modal.close();
+                  void this.maintainHistory(kind, target)
+                    .then((result) => {
+                      new Notice(result);
+                      return this.openHistory();
+                    })
+                    .catch((error) => new Notice(String(error)));
+                };
+                if (kind === "verify" || kind === "create") run();
+                else
+                  new ConfirmActionModal(this.app, title, description, "确认", (ok) => {
+                    if (ok) run();
+                  }).open();
+              }),
+          );
+      };
+      action("检查数据完整性", "重新读取日志和快照，检查编号、路径和顺序。", "verify");
+      action("创建归档快照", "保存当前顺序、路径映射和增量日志段。", "create");
+      action("安全清理历史", "仅清理所有已登记设备确认满一天的冗余文件，保留最近三个恢复点。", "collect");
+      const pending = archive.pending(ops);
+      const bytes = new TextEncoder().encode(JSON.stringify(pending)).length;
+      modal.contentEl.createEl("p", {
+        text:
+          "待归档 " +
+          pending.length +
+          " 条 · 约 " +
+          Math.ceil(bytes / 1024) +
+          " KB · 恢复点 " +
+          archive.packs.length +
+          " 个 · 删除标记 " +
+          Object.keys(this.data.tombstones || {}).length +
+          " 个",
+      });
+      const peers = archive.known(ops);
+      peers.add(device);
+      for (const id of peers) {
+        const info = archive.devices.get(id);
+        const label = (id === device ? "本机 " : "设备 ") + id.slice(-6);
+        const detail = info
+          ? "最近登记或确认 " +
+            new Date(info.time).toLocaleString() +
+            " · " +
+            (info.pack?.slice(0, 10) || "暂无快照")
+          : "等待确认";
+        modal.contentEl.createEl("p", { text: label + " · " + detail });
+        if (id !== device)
+          action(
+            "移除设备 " + id.slice(-6),
+            "请确认设备已停用且没有待同步改动。重新上线后将以新编号登记。",
+            "retire",
+            id,
+          );
+      }
+      for (const p of archive.packs)
+        action(
+          "快照 " + p.id.slice(0, 10) + " · " + new Date(p.time).toLocaleString(),
+          "覆盖 " +
+            p.state.appliedMoves!.length +
+            " 条操作。只恢复仍在原目录中的项目顺序，保留新增项目和实际文件。",
+          "restore",
+          p.id,
+        );
+    }
+    const counts = new Map<string, number>();
+    for (const op of ops) counts.set(op.device, (counts.get(op.device) || 0) + 1);
+    for (const [id, count] of counts)
+      modal.contentEl.createEl("div", {
+        text: `${id === device ? "本机" : "设备"} ${id.slice(-6)} · ${count} 次调整`,
+      });
+    const labels = new Map<string, string>([[ROOT_FOLDER_KEY, "根目录"]]);
+    for (const file of this.app.vault.getAllLoadedFiles()) {
+      const guid = this.getItemGuidSync(file);
+      if (guid) labels.set(guid, file.path);
+    }
+    let index = ops.length;
+    const rows = modal.contentEl.createDiv();
+    const more = modal.contentEl.createEl("button", { text: "加载更多" });
+    const page = () => {
+      const end = Math.max(0, index - 30);
+      while (index > end) {
+        const op = ops[--index];
+        const offerResolution = (row: Setting) => {
+          if (!this.journal.skipped.has(op.id)) return;
+          row.addButton((b) =>
+            b.setButtonText("保留当前结果").onClick(() => {
+              new ConfirmActionModal(
+                this.app,
+                "忽略这条待匹配记录",
+                "请先确认各设备已同步。即使缺失项目稍后到达，这条操作也会被跳过。批量变化会整批跳过，原始记录保留到归档清理。",
+                "确认忽略",
+                (ok) => {
+                  if (!ok) return;
+                  modal.close();
+                  void this.maintainHistory("resolve", op.id)
+                    .then(() => this.openHistory())
+                    .catch((e) => new Notice(String(e)));
+                },
+              ).open();
+            }),
+          );
+        };
+        if (op.version === 2 && op.kind === "RESOLVE") {
+          new Setting(rows)
+            .setName("保留当前结果 · " + op.ignored.slice(-8))
+            .setDesc(new Date(op.time).toLocaleString());
+          continue;
+        }
+        if (op.version === 2) {
+          const names = { CREATE: "新建", MOVE: "跨目录移动", RENAME: "重命名", DELETE: "删除", RESTORE: "恢复" };
+          const title =
+            op.kind === "REVERT"
+              ? "恢复快照顺序"
+              : op.changes
+                  .slice(0, 3)
+                  .map((c) => names[c.kind] + " " + (c.path || c.oldPath || labels.get(c.guid) || c.guid))
+                  .join("、") + (op.changes.length > 3 ? " 等 " + op.changes.length + " 项" : "");
+          const line = new Setting(rows)
+            .setName(title + (this.journal.skipped.has(op.id) ? "（待处理）" : ""))
+            .setDesc(new Date(op.time).toLocaleString() + " · " + op.device.slice(-6));
+          offerResolution(line);
+          continue;
+        }
+        const label = labels.get(op.source) || op.source;
+        const row = new Setting(rows)
+          .setName(label)
+          .setDesc(
+            `${new Date(op.time).toLocaleString()} · ${op.device.slice(-6)} · ${labels.get(op.folder) || op.folder} · ${op.inverseOf ? "回退" : "移动"}到 ${labels.get(op.target) || op.target} ${op.before ? "之前" : "之后"}`,
+          );
+        if (this.journal.skipped.has(op.id)) {
+          row.setName(label + "（待匹配）");
+          offerResolution(row);
+        } else if (inverseAnchor(op, this.data.orderByFolder[op.folder] || [])) {
+          row.addButton((b) =>
+            b.setButtonText("恢复此项位置").onClick(() => {
+              new ConfirmActionModal(
+                this.app,
+                "恢复单项位置",
+                `将「${label}」放回此操作前的相邻位置。会追加一条共享记录，保留其他项目的相对顺序。`,
+                "恢复",
+                (ok) => {
+                  if (ok) {
+                    modal.close();
+                    void this.reverseMove(op);
+                  }
+                },
+              ).open();
+            }),
+          );
+        }
+      }
+      more.hidden = !index;
+    };
+    more.onclick = page;
+    page();
+    modal.open();
+  }
+
+  private async reverseMove(op: Move): Promise<void> {
+    try {
+      await this.checkExternalOrderData();
+      if (!this.canMutateOrderData() || this.transferInProgress || this.identityMaintenanceInProgress) return;
+      const anchor = inverseAnchor(op, this.data.orderByFolder[op.folder] || []);
+      if (!anchor || this.journal.skipped.has(op.id)) throw new Error("原相邻项目已移动或删除");
+      await this.commitMove(op.folder, op.source, anchor.target, anchor.before, op.id);
+    } catch (error) {
+      new Notice(`无法恢复位置：${String(error)}`);
+    }
+  }
+
   private storageState: "ready" | "waiting" | "blocked" = "ready";
   private hasTrustedMemoryData = false;
   private storageRaw: string | null = null;
   private storageBaseline: OrderData | null = null;
   private storageConflict: { raw: string; disk: OrderData; local: OrderData; conflicts: string[] } | null = null;
+  private rejectedRevision = -1;
   private rejectedStorageRaw: string | null = null;
   private storageCheckPromise: Promise<void> | null = null;
   private storageOperation: Promise<void> = Promise.resolve();
@@ -394,15 +1050,96 @@ export default class YqOrderDragPlugin extends Plugin {
       && typeof (this.app.vault.adapter as any).getBasePath === "function";
   }
 
+  private conflictModal: Modal | null = null;
+  private inboundTimer: number | null = null;
+
+  // Optional capability probe. No dependency on FNS or a device name.
+  private get fastNoteSync(): {
+    settings?: { syncEnabled?: boolean; configSyncEnabled?: boolean };
+    isSyncing?: boolean; isSyncRequesting?: boolean;
+    websocket?: { isAuth?: boolean };
+    isIgnoredFile?: (path: string) => boolean;
+    ignoredFiles?: Set<string>;
+  } | undefined {
+    return (this.app as any)?.plugins?.plugins?.["fast-note-sync"];
+  }
+
+  get sharesOrder(): boolean {
+    const sync = this.fastNoteSync;
+    // Obsidian can load the two plugins in either order.
+    return sync?.settings?.syncEnabled !== false && sync?.settings?.configSyncEnabled !== false &&
+      !!(sync || (this.app as any)?.plugins?.enabledPlugins?.has?.("fast-note-sync"));
+  }
+
+  private get syncBusy(): boolean {
+    const sync = this.fastNoteSync;
+    return this.sharesOrder && (!sync || !!sync.isSyncing || !!sync.isSyncRequesting);
+  }
+
+  private incomingChange(file: TAbstractFile, oldPath?: string): boolean {
+    if (!this.sharesOrder) return false;
+    const sync = this.fastNoteSync;
+    const incoming = !sync || this.syncBusy || sync.isIgnoredFile?.(file.path) ||
+      (oldPath && sync.isIgnoredFile?.(oldPath)) ||
+      (file instanceof TFolder && Array.from(sync.ignoredFiles || []).some(path => path.startsWith(file.path + "/")));
+    if (!incoming) return false;
+    // Echoes may be emitted after the bulk sync ends (including parent
+    // directory creation). Never replay them as new local user operations.
+    this.guidByPath.clear();
+    this.scheduleInboundRefresh();
+    return true;
+  }
+
+  private scheduleInboundRefresh(): void {
+    if (this.inboundTimer !== null) window.clearTimeout(this.inboundTimer);
+    this.inboundTimer = window.setTimeout(() => {
+      this.inboundTimer = null;
+      if (this.syncBusy) { this.scheduleInboundRefresh(); return; }
+      void this.checkExternalOrderData().then(() => this.refreshExplorer());
+    }, 1500);
+  }
+
   async onload(): Promise<void> {
     await this.loadInitialOrderData();
 
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
+    this.installPairedFolderNoteClickHandler();
+    this.addCommand({ id: "reload-synced-order-data", name: "检查同步后的排序数据", callback: () => void this.checkExternalOrderData(true) });
+    this.addCommand({ id: "order-history", name: "多设备排序与历史", callback: () => void this.openHistory() });
+    this.registerOrderWriters();
+    if (this.sharesOrder && this.app.metadataCache?.on) {
+      this.registerEvent(this.app.metadataCache.on("resolved", () => this.refreshExplorer()));
+    }
+    this.addSettingTab(new YqOrderSettingTab(this.app, this));
+    this.registerInterval(window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void this.checkExternalOrderData();
+    }, 5000));
+    this.registerInterval(window.setInterval(() => {
+      if(document.visibilityState!=="hidden" && this.app.workspace.layoutReady && this.sharesOrder &&
+         !this.syncBusy && this.storageState==="ready" && !this.saveDirty && !this.maintaining) {
+        void this.maintainHistory("auto").catch(error=>{
+          if(this.maintenanceIssue!==String(error)) new Notice("排序归档暂停，"+String(error));
+          this.maintenanceIssue=String(error);
+        });
+      }
+    },60000));
+    this.registerDomEvent(window, "focus", () => void this.checkExternalOrderData());
+
+    // Defer vault-wide reconciliation to onLayoutReady. Obsidian finishes
+    // indexing the vault as part of startup, and on a slow first load (or a
+    // synced vault) getAllLoadedFiles() can still return only the root
+    // folder while onload() runs. Running reconcileVault() on such a partial
+    // snapshot used to prune every persisted folder identity and order list,
+    // wiping the plugin state on startup. layoutReady is Obsidian's
+    // guarantee that the workspace (and vault index) is fully initialized.
+    this.app.workspace.onLayoutReady(() => void this.boot());
+  }
+
+  private registerOrderWriters(): void {
     this.registerEvent(this.app.vault.on("create", (file) => void this.handleCreate(file)));
     this.registerEvent(this.app.vault.on("delete", (file) => void this.handleDelete(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.handleRename(file, oldPath)));
-    this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, item) => this.addIdentityMenuItems(menu, item)));
-    this.installPairedFolderNoteClickHandler();
 
     this.addCommand({
       id: "restore-yuque-order-manifest",
@@ -415,7 +1152,6 @@ export default class YqOrderDragPlugin extends Plugin {
       callback: () => void this.reconcileVault(true),
     });
     this.addCommand({ id: "initialize-local-order-data", name: "初始化本地目录顺序", callback: () => void this.initializeLocalOrderData() });
-    this.addCommand({ id: "reload-synced-order-data", name: "检查同步后的排序数据", callback: () => void this.checkExternalOrderData(true) });
     this.addCommand({ id: "recover-order-data-from-memory", name: "从当前内存恢复排序数据", callback: () => this.confirmMemoryRecovery() });
     if (this.supportsTreeDrag) {
       this.addCommand({
@@ -452,20 +1188,6 @@ export default class YqOrderDragPlugin extends Plugin {
         return true;
       },
     });
-    this.addSettingTab(new YqOrderSettingTab(this.app, this));
-    this.registerInterval(window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void this.checkExternalOrderData();
-    }, 5000));
-    this.registerDomEvent(window, "focus", () => void this.checkExternalOrderData());
-
-    // Defer vault-wide reconciliation to onLayoutReady. Obsidian finishes
-    // indexing the vault as part of startup, and on a slow first load (or a
-    // synced vault) getAllLoadedFiles() can still return only the root
-    // folder while onload() runs. Running reconcileVault() on such a partial
-    // snapshot used to prune every persisted folder identity and order list,
-    // wiping the plugin state on startup. layoutReady is Obsidian's
-    // guarantee that the workspace (and vault index) is fully initialized.
-    this.app.workspace.onLayoutReady(() => void this.boot());
   }
 
   private async boot(): Promise<void> {
@@ -475,16 +1197,22 @@ export default class YqOrderDragPlugin extends Plugin {
         : "排序数据暂不可用；已暂停写入，请检查或恢复 data.json", 10000);
       return;
     }
-    await this.reconcileVault(false);
-    if (this.data.settings.scanDuplicateGuidsOnStartup) await this.checkDuplicateGuids(false);
+    // Partial indexes can mix old and new paths. Shared vaults render from
+    // the saved map and Obsidian metadata; only an explicit scan may seed it.
+    if (!this.sharesOrder && !this.usesJournal) {
+      await this.reconcileVault(false);
+      if (this.data.settings.scanDuplicateGuidsOnStartup) await this.checkDuplicateGuids(false);
+    }
     this.setupExplorer();
     this.refreshExplorer();
   }
 
   onunload(): void {
     this.autoCopyCancelled = true;
+    this.conflictModal?.close();
+    if (this.inboundTimer !== null) window.clearTimeout(this.inboundTimer);
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-    if (this.saveDirty && this.storageState === "ready") void this.enqueueDirtySave();
+    if (!this.syncBusy && this.saveDirty && this.storageState === "ready") void this.enqueueDirtySave();
     if (this.explorerRefreshFrame !== null) window.cancelAnimationFrame(this.explorerRefreshFrame);
     if (this.domOrderFrame !== null) window.cancelAnimationFrame(this.domOrderFrame);
     if (this.folderNoteFrame !== null) window.cancelAnimationFrame(this.folderNoteFrame);
@@ -532,12 +1260,14 @@ export default class YqOrderDragPlugin extends Plugin {
     }
     let raw: string | null = null;
     try {
+      await this.scanJournal();
       raw = await this.readOrderDataRaw();
       if (raw === null) {
         this.storageState = "waiting";
         this.data = this.normalizeData(null);
       } else {
-        this.data = this.parseOrderData(raw);
+        this.data = this.journal.project(this.parseOrderData(raw));
+        this.journalRevision = this.journal.revision;
         this.hasTrustedMemoryData = true;
       }
       this.storageRaw = raw;
@@ -545,6 +1275,7 @@ export default class YqOrderDragPlugin extends Plugin {
     } catch (error) {
       this.storageState = "blocked";
       this.rejectedStorageRaw = raw;
+      this.rejectedRevision = this.journal.revision;
       this.data = this.normalizeData(null);
       this.storageBaseline = this.cloneOrderData(this.data);
       console.error("[Yuque Sorting] Cannot load data.json; writes are paused.", error);
@@ -554,6 +1285,10 @@ export default class YqOrderDragPlugin extends Plugin {
   getOrderDataStatus(): "ready" | "waiting" | "blocked" { return this.storageState; }
 
   private canMutateOrderData(): boolean {
+    if (this.syncBusy) {
+      new Notice("正在同步，请在完成后调整排序");
+      return false;
+    }
     if (this.storageState === "ready") return true;
     new Notice("排序数据尚未就绪；请先完成同步或处理冲突", 10000);
     return false;
@@ -580,6 +1315,7 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   async initializeLocalOrderData(): Promise<void> {
+    if (this.syncBusy) { new Notice("同步期间不能初始化排序"); return; }
     if (this.storageState === "blocked") {
       new Notice("排序数据处于冲突或损坏状态；请先恢复或选择数据版本", 10000);
       return;
@@ -591,6 +1327,11 @@ export default class YqOrderDragPlugin extends Plugin {
     const raw = await this.readOrderDataRaw();
     if (raw !== null) {
       await this.acceptExternalOrderData(raw);
+      return;
+    }
+    await this.scanJournal();
+    if(this.journal.invalid||this.journal.history.length||this.journal.archive.packs.length){
+      new Notice("已有共享记录，请等待同步或在多设备排序与历史中从归档重建");
       return;
     }
     this.storageState = "ready";
@@ -607,17 +1348,26 @@ export default class YqOrderDragPlugin extends Plugin {
 
   async checkExternalOrderData(interactive = false): Promise<void> {
     if (!this.app?.vault?.adapter?.exists || !this.app.vault.adapter?.read) return;
+    if (this.syncBusy) {
+      if (this.inboundTimer === null) this.scheduleInboundRefresh();
+      if (interactive) new Notice("同步结束后将自动检查排序数据");
+      return;
+    }
     if (this.storageCheckPromise) return this.storageCheckPromise;
+    if (this.structurePending && this.saveDirty && this.storageState==="ready" && !this.lastSaveError && !this.dropInProgress && !this.undoInProgress) {
+      try {await this.flushSave();} catch {return;}
+    }
     this.storageCheckPromise = this.withStorageLock(async () => {
       let raw: string | null;
-      try { raw = await this.readOrderDataRaw(); }
+      try { await this.scanJournal(); raw = await this.readOrderDataRaw(); }
       catch (error) {
         this.storageState = "blocked";
         if (interactive) new Notice(`无法读取排序数据：${String(error)}`, 10000);
         return;
       }
-      if (this.storageState === "blocked" && (raw === this.rejectedStorageRaw || raw === this.storageConflict?.raw)) return;
-      if (raw === this.storageRaw) {
+      if (this.storageState === "blocked" && (raw === this.storageConflict?.raw ||
+          (raw === this.rejectedStorageRaw && this.rejectedRevision === this.journal.revision))) return;
+      if (raw === this.storageRaw && this.journalRevision === this.journal.revision) {
         if (this.storageState === "blocked") await this.acceptExternalOrderData(raw);
         else if (interactive) new Notice(raw === null ? "仍在等待同步的排序数据" : "排序数据已是当前版本");
         return;
@@ -628,6 +1378,7 @@ export default class YqOrderDragPlugin extends Plugin {
       let stable: string | null;
       try { stable = await this.readOrderDataRaw(); }
       catch { return; }
+      if (this.syncBusy) { this.scheduleInboundRefresh(); return; }
       if (stable !== raw) return;
       await this.acceptExternalOrderData(stable);
     }).finally(() => { this.storageCheckPromise = null; });
@@ -643,10 +1394,11 @@ export default class YqOrderDragPlugin extends Plugin {
       return;
     }
     let disk: OrderData;
-    try { disk = this.parseOrderData(raw); }
+    try { disk = this.journal.project(this.parseOrderData(raw)); }
     catch (error) {
       this.storageState = "blocked";
       this.rejectedStorageRaw = raw;
+      this.rejectedRevision = this.journal.revision;
       new Notice(`同步的排序数据无效，已暂停写入：${String(error)}`, 12000);
       return;
     }
@@ -663,9 +1415,11 @@ export default class YqOrderDragPlugin extends Plugin {
       }
       next = merged.data;
     }
+    this.conflictModal?.close();
     this.data = next;
     this.storageRaw = raw;
     this.storageBaseline = this.cloneOrderData(disk);
+    this.journalRevision = this.journal.revision;
     this.storageState = "ready";
     this.hasTrustedMemoryData = true;
     this.storageConflict = null;
@@ -682,7 +1436,9 @@ export default class YqOrderDragPlugin extends Plugin {
   private showStorageConflict(): void {
     const conflict = this.storageConflict;
     if (!conflict) return;
-    const modal = new Modal(this.app);
+    this.conflictModal?.close();
+    const modal = this.conflictModal = new Modal(this.app);
+    modal.onClose = () => { if (this.conflictModal === modal) this.conflictModal = null; };
     modal.titleEl.setText("排序数据同步冲突");
     modal.contentEl.createEl("p", { text: "本地尚未保存的改动与同步后的 data.json 修改了相同项目。已暂停写入，关闭窗口等同于稍后处理。" });
     modal.contentEl.createEl("p", { text: conflict.conflicts.slice(0, 8).join("、") + (conflict.conflicts.length > 8 ? "…" : "") });
@@ -730,6 +1486,7 @@ export default class YqOrderDragPlugin extends Plugin {
       }
       const nextRaw = JSON.stringify(this.data, null, 2);
       if (await this.readOrderDataRaw() !== raw) throw new Error("恢复前磁盘数据再次变化");
+      this.assertSyncIdle();
       await this.app.vault.adapter.write(this.orderDataPath(), nextRaw);
       this.storageRaw = nextRaw;
       this.storageBaseline = this.cloneOrderData(this.data);
@@ -745,6 +1502,7 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   private async resolveStorageConflict(choice: "disk" | "local"): Promise<void> {
+    if (this.syncBusy) { new Notice("请在同步完成后处理冲突"); return; }
     const conflict = this.storageConflict;
     if (!conflict || await this.readOrderDataRaw() !== conflict.raw) {
       new Notice("排序数据再次变化，请重新检查后选择", 10000);
@@ -759,7 +1517,13 @@ export default class YqOrderDragPlugin extends Plugin {
     }
     this.storageRaw = conflict.raw;
     this.storageBaseline = this.cloneOrderData(conflict.disk);
+    this.journalRevision = this.journal.revision;
     this.data = this.cloneOrderData(choice === "disk" ? conflict.disk : conflict.local);
+    if(choice==="disk") {
+      this.structurePending=false;
+      this.renames.length=0;
+      this.lastSaveError=null;
+    }
     this.storageState = "ready";
     this.storageConflict = null;
     this.rejectedStorageRaw = null;
@@ -803,6 +1567,10 @@ export default class YqOrderDragPlugin extends Plugin {
     });
     return {
       version: 2,
+      tombstones: validateTombstones(saved?.tombstones),
+      generations: validateTombstones(saved?.generations),
+      appliedMoves: validateApplied(saved?.appliedMoves),
+      moveClock: saved?.moveClock,
       settings: { ...DEFAULT_SETTINGS, ...supportedSettings },
       orderByFolder,
       folderGuids: saved?.folderGuids && typeof saved.folderGuids === "object" ? saved.folderGuids : {},
@@ -829,8 +1597,13 @@ export default class YqOrderDragPlugin extends Plugin {
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
+      if (this.storageState !== "ready" || !this.saveDirty) return;
+      if (this.syncBusy) {
+        this.queueSave(true);
+        return;
+      }
       void this.enqueueDirtySave();
-    }, 250);
+    }, this.sharesOrder ? 1500 : 250);
   }
 
   private enqueueDirtySave(): Promise<void> {
@@ -846,6 +1619,7 @@ export default class YqOrderDragPlugin extends Plugin {
             this.lastSaveError = null;
           } catch (error) {
             this.saveDirty = true;
+            if (this.syncBusy) this.queueSave(true);
             this.lastSaveError = error instanceof Error ? error : new Error(String(error));
             console.error("[Yuque Sorting] Failed to save plugin data.", error);
             new Notice(`排序数据未保存：${this.lastSaveError.message}`, 10000);
@@ -879,7 +1653,12 @@ export default class YqOrderDragPlugin extends Plugin {
     return this.withStorageLock(() => this.persistOrderDataLocked());
   }
 
+  private assertSyncIdle(): void {
+    if (this.syncBusy) throw new Error("正在同步，排序写入已暂停");
+  }
+
   private async persistOrderDataLocked(): Promise<void> {
+    this.assertSyncIdle();
     // Some test adapters only expose Plugin.saveData. In Obsidian, use the
     // public adapter so the value on disk can be checked before every write.
     const adapter = this.app.vault.adapter;
@@ -888,10 +1667,20 @@ export default class YqOrderDragPlugin extends Plugin {
       return;
     }
     if (this.storageState !== "ready") throw new Error("排序数据尚未就绪，已暂停写入");
+    await this.scanJournal();
+    if (this.journal.invalid) throw new Error("排序记录不完整，暂不写入快照");
     const current = await this.readOrderDataRaw();
-    if (current !== this.storageRaw) {
+    if (this.structurePending && this.usesJournal && current!==null && current===this.storageRaw && this.storageBaseline) {
+      await this.saveStructure(this.storageBaseline,current);
+      if(this.structurePending) return;
+    }
+    if (current !== this.storageRaw || this.journalRevision !== this.journal.revision) {
       await this.acceptExternalOrderData(current);
       if (this.storageState !== "ready") throw new Error("排序数据已由外部更改，请先处理冲突");
+    }
+    if (this.structurePending && this.usesJournal && current!==null && this.storageBaseline) {
+      await this.saveStructure(this.storageBaseline,current);
+      if(this.structurePending) return;
     }
     const base = this.storageBaseline;
     if (this.storageRaw !== null && base && JSON.stringify(this.data) === JSON.stringify(base)) return;
@@ -901,6 +1690,7 @@ export default class YqOrderDragPlugin extends Plugin {
     if (expected !== null && adapter.process) {
       try {
         await adapter.process(path, value => {
+          this.assertSyncIdle();
           if (value !== expected) throw new Error("保存时排序数据又被外部更新");
           return nextRaw;
         });
@@ -913,18 +1703,26 @@ export default class YqOrderDragPlugin extends Plugin {
         void this.checkExternalOrderData();
         throw new Error("保存前排序数据发生变化");
       }
+      this.assertSyncIdle();
       await adapter.write(path, nextRaw);
     }
     this.storageRaw = nextRaw;
-    this.storageBaseline = this.cloneOrderData(this.data);
+    // Another event can arrive while the adapter is writing. Only the actual
+    // bytes just persisted are a valid baseline for the next three-way merge.
+    this.storageBaseline = JSON.parse(nextRaw) as OrderData;
   }
 
   async saveSettings(): Promise<void> {
     if (this.autoCopyPreparing && this.transferInProgress) { new Notice("自动复制期间暂不保存设置，请完成后再修改"); return; }
+    if (this.syncBusy) { this.queueSave(true); return; }
     await this.forceSave();
   }
 
   async reconcileVault(forceRefresh: boolean, persist = true): Promise<void> {
+    if (this.syncBusy || (!forceRefresh && (this.sharesOrder || this.usesJournal))) {
+      if (forceRefresh) new Notice("同步完成后再刷新目录顺序");
+      return;
+    }
     if (this.storageState !== "ready") return;
     if (this.transferInProgress) return;
     const all = this.app.vault.getAllLoadedFiles();
@@ -946,7 +1744,10 @@ export default class YqOrderDragPlugin extends Plugin {
     for (const folder of folders) this.reconcileFolder(folder);
     // The full scan also creates folder identities and initial order lists;
     // persist that reconciliation even when event persistence is disabled.
-    if (persist) await this.forceSave();
+    if (persist) {
+      if (this.syncBusy) this.queueSave(true);
+      else await this.forceSave();
+    }
     if (forceRefresh) this.refreshExplorer();
   }
 
@@ -1119,6 +1920,7 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   private async handleCreate(file: TAbstractFile): Promise<void> {
+    if (this.incomingChange(file)) return;
     if (this.storageState !== "ready") {
       if (this.app.workspace.layoutReady) this.deferredVaultEvents.push({ kind: "create", file });
       return;
@@ -1141,11 +1943,12 @@ export default class YqOrderDragPlugin extends Plugin {
       const guid = await this.ensureFolderGuid(file);
       if (guid) this.addGuidToFolder(file.parent, guid);
     }
-    this.queueSave();
+    this.changedTree();
     this.refreshExplorer();
   }
 
   private async handleDelete(file: TAbstractFile): Promise<void> {
+    if (this.incomingChange(file)) return;
     if (this.storageState !== "ready") {
       if (this.app.workspace.layoutReady) this.deferredVaultEvents.push({ kind: "delete", file });
       return;
@@ -1169,6 +1972,13 @@ export default class YqOrderDragPlugin extends Plugin {
           delete this.data.folderGuids[path];
         }
       });
+      for(const [path,guid] of Object.entries(this.data.fileGuids)) {
+        if(path.startsWith(prefix)) {
+          deletedFolderGuids.add(guid);
+          delete this.data.fileGuids[path];
+          this.guidByPath.delete(path);
+        }
+      }
       // Do not rely on child delete events: Obsidian can report a deleted
       // folder as one event, or report its descendants in either order.
       const collectDescendantGuids = (item: TAbstractFile): void => {
@@ -1184,11 +1994,12 @@ export default class YqOrderDragPlugin extends Plugin {
       file.children.forEach(collectDescendantGuids);
       purgeFolderGuidsFromOrders(this.data.orderByFolder, deletedFolderGuids);
     }
-    this.queueSave();
+    this.changedTree();
     this.refreshExplorer();
   }
 
   private async handleRename(file: TAbstractFile, oldPath: string): Promise<void> {
+    if (this.incomingChange(file, oldPath)) return;
     if (this.storageState !== "ready") {
       if (this.app.workspace.layoutReady) this.deferredVaultEvents.push({ kind: "rename", file, oldPath });
       return;
@@ -1230,7 +2041,7 @@ export default class YqOrderDragPlugin extends Plugin {
         this.guidByPath.set(to, guid);
       });
       const newParent = file.parent?.path || "";
-      if (movedGuid && oldParent !== newParent) {
+      if (movedGuid && oldParent !== (newParent === "/" ? "" : newParent)) {
         if (file.parent) await this.ensureFolderGuid(file.parent);
         const undoPosition = this.pendingUndoPositions.get(movedGuid);
         const pending = this.pendingDropPlacements.get(movedGuid);
@@ -1261,7 +2072,7 @@ export default class YqOrderDragPlugin extends Plugin {
         }
         const oldParent = parentPath(oldPath);
         const newParent = file.parent?.path || "";
-        if (oldParent !== newParent) {
+        if (oldParent !== (newParent === "/" ? "" : newParent)) {
           if (file.parent) await this.ensureFolderGuid(file.parent);
           const undoPosition = this.pendingUndoPositions.get(guid);
           const pending = this.pendingDropPlacements.get(guid);
@@ -1278,7 +2089,8 @@ export default class YqOrderDragPlugin extends Plugin {
         }
       }
     }
-    this.queueSave();
+    const renamedGuid=file instanceof TFile ? this.guidByPath.get(file.path) : this.data.folderGuids[file.path];
+    this.changedTree(renamedGuid ? {guid:renamedGuid,oldPath,path:file.path}:undefined);
     this.refreshExplorer();
   }
 
@@ -1701,10 +2513,42 @@ export default class YqOrderDragPlugin extends Plugin {
     }).open();
   }
 
+  private async moveOneStep(item: TAbstractFile, direction: -1 | 1): Promise<void> {
+    await this.checkExternalOrderData();
+    if (!this.canMutateOrderData() || this.transferInProgress || this.identityMaintenanceInProgress) return;
+    const parent = item.parent;
+    if (!parent || this.app.vault.getAbstractFileByPath(item.path) !== item) return;
+    const siblings = this.sortFolderItems(parent.path, parent.children);
+    const index = siblings.indexOf(item);
+    const neighbor = siblings[index + direction];
+    if (index < 0 || !neighbor) {
+      new Notice(direction < 0 ? "已经是第一项" : "已经是最后一项");
+      return;
+    }
+    const source = this.getItemGuidSync(item);
+    const target = this.getItemGuidSync(neighbor);
+    const key = this.folderKeySync(parent);
+    const order = this.data.orderByFolder[key] || [];
+    if (!source || !target || source === target || !order.includes(source) || !order.includes(target) ||
+        (key === ROOT_FOLDER_KEY && parent.path && parent.path !== "/")) {
+      new Notice("项目尚未纳入排序，请等同步完成后刷新语雀式文件顺序");
+      return;
+    }
+    try { await this.commitMove(key, source, target, direction < 0); }
+    catch (error) { new Notice(`调序失败：${String(error)}`); }
+  }
+
   private addIdentityMenuItems(menu: Menu, item: TAbstractFile): void {
     if (this.storageState !== "ready") return;
     if (!(item instanceof TFile || item instanceof TFolder) || !item.path) return;
     const guid = this.getItemGuidSync(item);
+    if (item.parent) {
+      for (const direction of [-1, 1] as const) {
+        menu.addItem(entry => entry.setTitle(direction < 0 ? "上移一位" : "下移一位")
+          .setIcon(direction < 0 ? "arrow-up" : "arrow-down")
+          .onClick(() => this.moveOneStep(item, direction)));
+      }
+    }
     menu.addItem((entry) => entry
       .setTitle(guid ? "重新生成 GUID 并纳入管理" : "生成 GUID 并纳入管理")
       .setIcon(guid ? "refresh-cw" : "fingerprint")
@@ -2927,6 +3771,16 @@ export default class YqOrderDragPlugin extends Plugin {
     const currentPosition = this.captureItemPosition(source, record.sourceGuid);
     let sourceRestored = false;
     try {
+      if (this.usesJournal && record.sourceMovedPath === record.sourceOriginalPath && !record.createdFolderPath) {
+        const pos = record.sourcePosition;
+        const items = this.data.orderByFolder[pos.folderKey] || [];
+        const after = pos.previousGuid && items.includes(pos.previousGuid);
+        const anchor = after ? pos.previousGuid : pos.nextGuid;
+        if (!anchor || !items.includes(anchor)) throw new Error("相邻项目已移动或删除");
+        await this.commitMove(pos.folderKey, record.sourceGuid, anchor, !after);
+        new Notice("已撤销上一次语雀拖拽");
+        return;
+      }
       if (record.sourceMovedPath !== record.sourceOriginalPath) {
         this.pendingUndoPositions.set(record.sourceGuid, record.sourcePosition);
         await this.renameTracked(source, record.sourceOriginalPath);
@@ -2984,10 +3838,7 @@ export default class YqOrderDragPlugin extends Plugin {
     this.dropInProgress = true;
     try {
       if (this.app?.vault?.adapter) await this.checkExternalOrderData();
-      if (this.storageState !== "ready") {
-        new Notice("排序数据正在等待同步或处理冲突，暂不能拖拽排序", 10000);
-        return;
-      }
+      if (!this.canMutateOrderData()) return;
       await this.executeDrop(sourcePath, targetPath, position);
     } finally {
       this.dropInProgress = false;
@@ -3109,7 +3960,7 @@ export default class YqOrderDragPlugin extends Plugin {
     if (!sourceGuid || !targetGuid || !source.parent || !target.parent) return;
 
     if (source.parent.path !== target.parent.path) {
-      const destination = target.parent.path
+      const destination = target.parent.path && target.parent.path !== "/"
         ? `${target.parent.path}/${basename(source.path)}`
         : basename(source.path);
       const blocked = moveBlockReason(
@@ -3167,10 +4018,15 @@ export default class YqOrderDragPlugin extends Plugin {
     const currentOrder = this.data.orderByFolder[key]?.length
       ? this.data.orderByFolder[key]
       : fallbackOrder;
-    this.data.orderByFolder[key] = moveGuid(currentOrder, sourceGuid, targetGuid, position === "before");
-    this.queueSave(true);
-    await this.flushSave();
-    this.refreshExplorer();
+    if (this.usesJournal) {
+      try { await this.commitMove(key, sourceGuid, targetGuid, position === "before"); }
+      catch (error) { new Notice(`调序失败：${String(error)}`); return; }
+    } else {
+      this.data.orderByFolder[key] = moveGuid(currentOrder, sourceGuid, targetGuid, position === "before");
+      this.queueSave(true);
+      await this.flushSave();
+      this.refreshExplorer();
+    }
     this.rememberDragUndo({
       sourceGuid,
       sourceOriginalPath,
@@ -3290,6 +4146,11 @@ class YqOrderSettingTab extends PluginSettingTab {
     const section = (text: string): void => { new Setting(containerEl).setName(text).setHeading(); };
 
     const storageStatus = this.plugin.getOrderDataStatus();
+    if (this.plugin.sharesOrder) {
+      new Setting(containerEl).setName("多设备共享排序")
+        .setDesc("同目录调整按操作同步。查看各设备记录、恢复单项位置或保存快照。")
+        .addButton(button => button.setButtonText("排序历史").onClick(() => void this.plugin.openHistory()));
+    }
     if (storageStatus !== "ready") {
       section("同步数据状态");
       new Setting(containerEl)

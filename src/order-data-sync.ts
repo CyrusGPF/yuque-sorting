@@ -1,7 +1,7 @@
 /** Merge independent edits to the plugin's single synced JSON file. */
 const MAP_FIELDS = [
   "settings", "orderByFolder", "folderGuids", "fileGuids",
-  "detachedFolderNotes", "folderNoteMergeOverrides", "transferReceipts",
+  "detachedFolderNotes", "folderNoteMergeOverrides", "transferReceipts", "tombstones", "generations",
 ] as const;
 
 const same = (left: unknown, right: unknown): boolean => JSON.stringify(left) === JSON.stringify(right);

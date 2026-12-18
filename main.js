@@ -9,9 +9,9 @@ var __export = (target, all) => {
 };
 var __copyProps = (to, from, except, desc) => {
   if (from && typeof from === "object" || typeof from === "function") {
-    for (let key2 of __getOwnPropNames(from))
-      if (!__hasOwnProp.call(to, key2) && key2 !== except)
-        __defProp(to, key2, { get: () => from[key2], enumerable: !(desc = __getOwnPropDesc(from, key2)) || desc.enumerable });
+    for (let key3 of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key3) && key3 !== except)
+        __defProp(to, key3, { get: () => from[key3], enumerable: !(desc = __getOwnPropDesc(from, key3)) || desc.enumerable });
   }
   return to;
 };
@@ -312,8 +312,8 @@ function pairedFolderNoteToken(input) {
   const fileToken = typedGuidToken(input.fileGuid, "f");
   return folderToken && fileToken && folderToken === fileToken ? folderToken : null;
 }
-function mergeChoice(globalEnabled, overrides, token) {
-  return Object.prototype.hasOwnProperty.call(overrides, token) ? overrides[token] : globalEnabled;
+function mergeChoice(globalEnabled, overrides, token2) {
+  return Object.prototype.hasOwnProperty.call(overrides, token2) ? overrides[token2] : globalEnabled;
 }
 
 // src/guid-utils.ts
@@ -367,9 +367,9 @@ function findDuplicateIdentities(entries) {
 function remapOrderSnapshot(folderChildrenByPath, guidByPath, folderGuidByPath) {
   const result = {};
   for (const [folderPath, childPaths] of Object.entries(folderChildrenByPath)) {
-    const key2 = folderPath ? folderGuidByPath.get(folderPath) : "__root__";
-    if (!key2) continue;
-    result[key2] = childPaths.map((path) => guidByPath.get(path)).filter((guid) => Boolean(guid));
+    const key3 = folderPath ? folderGuidByPath.get(folderPath) : "__root__";
+    if (!key3) continue;
+    result[key3] = childPaths.map((path) => guidByPath.get(path)).filter((guid) => Boolean(guid));
   }
   return result;
 }
@@ -409,7 +409,7 @@ function parseVaultTransfer(value) {
   if (!Object.prototype.hasOwnProperty.call(v.orders, "") || ordered.size !== paths.size || v.items.some((item) => item.kind === "folder" && !Object.prototype.hasOwnProperty.call(v.orders, item.path))) throw new Error("\u6765\u6E90\u76EE\u5F55\u7D22\u5F15\u4E0D\u5B8C\u6574");
   const mergeChoices = /* @__PURE__ */ Object.create(null);
   if (v.mergeChoices && typeof v.mergeChoices === "object") {
-    for (const [token, choice] of Object.entries(v.mergeChoices)) if (/^[A-Za-z0-9_-]+$/.test(token) && typeof choice === "boolean") mergeChoices[token] = choice;
+    for (const [token2, choice] of Object.entries(v.mergeChoices)) if (/^[A-Za-z0-9_-]+$/.test(token2) && typeof choice === "boolean") mergeChoices[token2] = choice;
   }
   return { format: v.format, version: 1, items: v.items, orders: v.orders, mergeChoices };
 }
@@ -426,8 +426,8 @@ function planTransferGuids(items, occupied, generate) {
     if (result.has(item.path)) continue;
     const name = item.path.split("/").pop();
     const note = item.kind === "folder" ? byPath.get(`${item.path}/${name}.md`) : void 0;
-    const token = (_a = /^d[:-]([A-Za-z0-9_-]+)$/.exec(item.guid)) == null ? void 0 : _a[1];
-    if ((note == null ? void 0 : note.kind) === "file" && token && note.guid.slice(2) === token && /^f[:-]/.test(note.guid)) {
+    const token2 = (_a = /^d[:-]([A-Za-z0-9_-]+)$/.exec(item.guid)) == null ? void 0 : _a[1];
+    if ((note == null ? void 0 : note.kind) === "file" && token2 && note.guid.slice(2) === token2 && /^f[:-]/.test(note.guid)) {
       let folderGuid = item.guid;
       let noteGuid = note.guid;
       if (conflict(folderGuid) || conflict(noteGuid)) {
@@ -900,7 +900,9 @@ var MAP_FIELDS = [
   "fileGuids",
   "detachedFolderNotes",
   "folderNoteMergeOverrides",
-  "transferReceipts"
+  "transferReceipts",
+  "tombstones",
+  "generations"
 ];
 var same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 function mergeOrderData(base, local, disk) {
@@ -917,15 +919,15 @@ function mergeOrderData(base, local, disk) {
       const incoming = theirs[field] || {};
       const merged = {};
       const keys = /* @__PURE__ */ new Set([...Object.keys(previous), ...Object.keys(current), ...Object.keys(incoming)]);
-      for (const key2 of keys) {
-        const a = previous[key2], b = current[key2], c = incoming[key2];
+      for (const key3 of keys) {
+        const a = previous[key3], b = current[key3], c = incoming[key3];
         if (same(b, c)) {
-          if (b !== void 0) merged[key2] = b;
+          if (b !== void 0) merged[key3] = b;
         } else if (same(a, b)) {
-          if (c !== void 0) merged[key2] = c;
+          if (c !== void 0) merged[key3] = c;
         } else if (same(a, c)) {
-          if (b !== void 0) merged[key2] = b;
-        } else conflicts.push(`${field}.${key2}`);
+          if (b !== void 0) merged[key3] = b;
+        } else conflicts.push(`${field}.${key3}`);
       }
       result[field] = merged;
     } else {
@@ -964,9 +966,9 @@ function validateStoredOrderData(raw) {
       throw new Error(`data.json \u7684 ${field} \u65E0\u6548`);
     }
   }
-  for (const [key2, order] of Object.entries(saved.orderByFolder || {})) {
+  for (const [key3, order] of Object.entries(saved.orderByFolder || {})) {
     if (!Array.isArray(order) || order.some((guid) => typeof guid !== "string")) {
-      throw new Error(`data.json \u7684\u76EE\u5F55\u987A\u5E8F ${key2} \u65E0\u6548`);
+      throw new Error(`data.json \u7684\u76EE\u5F55\u987A\u5E8F ${key3} \u65E0\u6548`);
     }
   }
   for (const field of ["folderGuids", "fileGuids", "detachedFolderNotes"]) {
@@ -976,6 +978,669 @@ function validateStoredOrderData(raw) {
   }
   return saved;
 }
+
+// src/structure-log.ts
+var validId = (v) => typeof v === "string" && /^[a-zA-Z0-9]{12,64}$/.test(v);
+var key2 = (v) => typeof v === "string" && v.length > 0 && v.length <= 256 && !/[\u0000-\u001f/\\]/.test(v) && !Object.prototype.hasOwnProperty.call(Object.prototype, v);
+var pathKey = (v) => typeof v === "string" && v.split("/").every((s) => s && s !== "." && s !== ".." && !/[\u0000-\u001f\\]/.test(s)) && !Object.prototype.hasOwnProperty.call(Object.prototype, v);
+var maps = ["folderGuids", "fileGuids"];
+function validateTombstones(value) {
+  if (value === void 0) return;
+  if (!value || typeof value !== "object" || Array.isArray(value) || Object.entries(value).some(([k, v]) => !key2(k) || !validId(v)))
+    throw Error("\u5220\u9664\u6807\u8BB0\u65E0\u6548");
+  return value;
+}
+function checkOrders(orders) {
+  if (!orders || typeof orders !== "object" || Array.isArray(orders) || Object.entries(orders).some(
+    ([folder, items]) => !key2(folder) || !Array.isArray(items) || !items.every(key2) || new Set(items).size !== items.length
+  ))
+    throw Error("\u6392\u5E8F\u5217\u8868\u65E0\u6548");
+}
+function validateBatch(op) {
+  if (op.kind === "REVERT") {
+    if (!validId(op.snapshot)) throw Error("\u5FEB\u7167\u7F16\u53F7\u65E0\u6548");
+    return checkOrders(op.orders);
+  }
+  if (op.kind !== "STRUCTURE" || !Array.isArray(op.changes) || !op.changes.length) throw Error("\u7ED3\u6784\u8BB0\u5F55\u65E0\u6548");
+  const seen = /* @__PURE__ */ new Set();
+  for (const c of op.changes) {
+    if (!c || !key2(c.guid) || c.guid === "__root__" || c.generation !== void 0 && !validId(c.generation) || seen.has(c.guid) || ![null, ...maps].includes(c.map) || ![c.from, c.to, c.left, c.right].every((v) => v === null || key2(v) && v !== c.guid) || ![c.oldPath, c.path].every((v) => v === null || pathKey(v)) || !["CREATE", "MOVE", "RENAME", "DELETE", "RESTORE"].includes(c.kind) || (c.kind === "DELETE" ? c.to !== null || c.path !== null : !c.to && !c.path) || c.kind === "RESTORE" && !validId(c.deletedBy))
+      throw Error("\u7ED3\u6784\u53D8\u66F4\u65E0\u6548");
+    seen.add(c.guid);
+  }
+}
+function locations(s) {
+  const result = /* @__PURE__ */ new Map();
+  for (const m of maps)
+    for (const [path, guid] of Object.entries(s[m] || {})) {
+      if (result.has(guid)) throw Error("\u8DEF\u5F84\u6620\u5C04\u5B58\u5728\u91CD\u590D GUID");
+      result.set(guid, { map: m, path, parent: null, index: -1 });
+    }
+  for (const [parent, items] of Object.entries(s.orderByFolder))
+    items.forEach((guid, index) => {
+      const loc = result.get(guid) || { map: null, path: null, parent: null, index: -1 };
+      if (loc.parent !== null) throw Error("\u987A\u5E8F\u4E2D\u5B58\u5728\u91CD\u590D GUID");
+      result.set(guid, { ...loc, parent, index });
+    });
+  return result;
+}
+function auditIndex(s) {
+  checkOrders(s.orderByFolder);
+  validateTombstones(s.tombstones);
+  validateTombstones(s.generations);
+  for (const m of maps) {
+    const map = s[m];
+    if (map !== void 0 && (!map || Array.isArray(map) || typeof map !== "object" || Object.entries(map).some(([p, g]) => !pathKey(p) && !(m === "folderGuids" && p === "/") || !key2(g))))
+      throw Error("\u5FEB\u7167\u8DEF\u5F84\u65E0\u6548");
+  }
+  const live = locations(s);
+  if (Object.keys(s.tombstones || {}).some((id) => live.has(id))) throw Error("\u5220\u9664\u6807\u8BB0\u4E0E\u6709\u6548\u9879\u76EE\u51B2\u7A81");
+}
+function diffIndex(before, after, hints = []) {
+  var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
+  const a = locations(before), b = locations(after);
+  const renamed = /* @__PURE__ */ new Map();
+  for (const h of hints) renamed.set(h.guid, { ...h, oldPath: ((_a = renamed.get(h.guid)) == null ? void 0 : _a.oldPath) || h.oldPath });
+  const result = [];
+  for (const guid of /* @__PURE__ */ new Set([...a.keys(), ...b.keys()])) {
+    const x = a.get(guid), y = b.get(guid), h = renamed.get(guid);
+    const from = (_b = x == null ? void 0 : x.parent) != null ? _b : null, to = (_c = y == null ? void 0 : y.parent) != null ? _c : null;
+    const oldPath = (_d = x == null ? void 0 : x.path) != null ? _d : x && h ? h.oldPath : null, path = (_e = y == null ? void 0 : y.path) != null ? _e : y && h ? h.path : null;
+    if (x && y && from === to && oldPath === path) continue;
+    const deletedBy = (_f = before.tombstones) == null ? void 0 : _f[guid], generation = (_g = before.generations) == null ? void 0 : _g[guid];
+    const kind = !y ? "DELETE" : !x ? deletedBy ? "RESTORE" : "CREATE" : from !== to ? "MOVE" : "RENAME";
+    const order = to ? after.orderByFolder[to] : [], i = (_h = y == null ? void 0 : y.index) != null ? _h : -1;
+    result.push({
+      guid,
+      kind,
+      map: (y == null ? void 0 : y.map) || (x == null ? void 0 : x.map) || null,
+      oldPath,
+      path,
+      from,
+      to,
+      left: (_i = order[i - 1]) != null ? _i : null,
+      right: (_j = order[i + 1]) != null ? _j : null,
+      ...deletedBy ? { deletedBy } : {},
+      ...generation ? { generation } : {}
+    });
+  }
+  return result.sort((l, r) => {
+    var _a2, _b2, _c2, _d2;
+    return ((_b2 = (_a2 = b.get(l.guid)) == null ? void 0 : _a2.index) != null ? _b2 : -1) - ((_d2 = (_c2 = b.get(r.guid)) == null ? void 0 : _c2.index) != null ? _d2 : -1);
+  });
+}
+function applyBatch(base, op) {
+  var _a, _b, _c;
+  const orders = { ...base.orderByFolder };
+  if (op.kind === "REVERT") {
+    for (const [k, wanted] of Object.entries(op.orders)) {
+      const current = orders[k];
+      if (!current) continue;
+      const live = new Set(current), shared = wanted.filter((g) => live.has(g)), set = new Set(shared);
+      let i = 0;
+      orders[k] = current.map((g) => set.has(g) ? shared[i++] : g);
+    }
+    return { ...base, orderByFolder: orders };
+  }
+  const next = {
+    ...base,
+    orderByFolder: orders,
+    folderGuids: { ...base.folderGuids },
+    fileGuids: { ...base.fileGuids },
+    tombstones: { ...base.tombstones }
+  };
+  const active = locations(base);
+  const changed = /* @__PURE__ */ new Set();
+  for (const c of op.changes) {
+    const loc = active.get(c.guid), deleted = next.tombstones[c.guid];
+    if (((_a = base.generations) == null ? void 0 : _a[c.guid]) !== c.generation) {
+      if (((_b = base.generations) == null ? void 0 : _b[c.guid]) && !c.generation) continue;
+      return null;
+    }
+    if (c.kind === "RESTORE" && deleted !== c.deletedBy) return null;
+    if (c.kind === "RESTORE") next.generations = { ...next.generations, [c.guid]: op.id };
+    if (deleted && c.kind !== "RESTORE") {
+      if (c.kind === "DELETE" || c.kind === "MOVE" || c.kind === "RENAME") continue;
+      return null;
+    }
+    if (c.kind === "CREATE" && loc) {
+      if (loc.parent === c.to && loc.path === c.path) continue;
+      return null;
+    }
+    if (!loc && (c.kind === "MOVE" || c.kind === "RENAME")) return null;
+    if (c.kind !== "DELETE" && loc && (loc.parent !== c.from || c.map && loc.path !== c.oldPath)) return null;
+    if ((loc == null ? void 0 : loc.map) && loc.path) delete next[loc.map][loc.path];
+    if ((loc == null ? void 0 : loc.parent) && (c.from !== c.to || c.kind === "DELETE")) {
+      orders[loc.parent] = orders[loc.parent].filter((id) => id !== c.guid);
+    }
+    if (c.kind === "DELETE") next.tombstones[c.guid] = op.id;
+    else delete next.tombstones[c.guid];
+    changed.add(c.guid);
+  }
+  for (const c of op.changes) {
+    if (!changed.has(c.guid)) continue;
+    if (c.kind === "DELETE") {
+      if ((_c = orders[c.guid]) == null ? void 0 : _c.length) return null;
+      delete orders[c.guid];
+      continue;
+    }
+    if (c.map && c.path) {
+      if (next.fileGuids[c.path] || next.folderGuids[c.path]) return null;
+      next[c.map][c.path] = c.guid;
+    }
+    if (c.to && c.to !== c.from) {
+      if (next.tombstones[c.to]) return null;
+      const items = (orders[c.to] || []).slice();
+      const left = c.left ? items.indexOf(c.left) : -1, right = c.right ? items.indexOf(c.right) : -1;
+      const i = left >= 0 ? left + 1 : right >= 0 ? right : c.left ? items.length : 0;
+      items.splice(i, 0, c.guid);
+      orders[c.to] = items;
+    }
+  }
+  return next;
+}
+
+// src/order-archive.ts
+var DAY = 864e5;
+var hashPattern = /^[0-9a-f]{64}$/;
+var validTime = (v) => Number.isSafeInteger(v) && v > 0 && v <= 864e13;
+async function digest(raw) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return Array.from(new Uint8Array(bytes), (x) => x.toString(16).padStart(2, "0")).join("");
+}
+function projectState(s) {
+  return {
+    orderByFolder: s.orderByFolder,
+    folderGuids: s.folderGuids || {},
+    fileGuids: s.fileGuids || {},
+    tombstones: s.tombstones || {},
+    generations: s.generations || {},
+    appliedMoves: (s.appliedMoves || []).slice().sort(),
+    moveClock: s.moveClock || 0
+  };
+}
+function encodePack(pack) {
+  const plain = JSON.stringify(pack);
+  const dictionary = [], lookup = /* @__PURE__ */ new Map();
+  const ref = (s) => {
+    if (!lookup.has(s)) {
+      lookup.set(s, dictionary.length);
+      dictionary.push(s);
+    }
+    return lookup.get(s);
+  };
+  const rows = pack.segment.map((op) => {
+    const row = [];
+    for (const [key3, value] of Object.entries(op)) {
+      row.push(ref(key3), typeof value === "string" ? [ref(value)] : value);
+    }
+    return row;
+  });
+  const compact = JSON.stringify({ ...pack, segment: rows, dictionary });
+  return compact.length < plain.length ? compact : plain;
+}
+function decodePack(raw) {
+  const pack = JSON.parse(raw);
+  if (pack.dictionary !== void 0) {
+    const dict = pack.dictionary;
+    if (!Array.isArray(dict) || dict.some((v) => typeof v !== "string")) throw Error("\u65E0\u6548\u5F52\u6863\u5B57\u5178");
+    const get = (index) => {
+      if (!Number.isInteger(index) || index < 0 || index >= dict.length) throw Error("\u5F52\u6863\u7D22\u5F15\u8D8A\u754C");
+      return dict[index];
+    };
+    pack.segment = pack.segment.map((row) => {
+      if (!Array.isArray(row) || row.length % 2) throw Error("\u65E5\u5FD7\u884C\u4E0D\u5B8C\u6574");
+      const op = /* @__PURE__ */ Object.create(null);
+      for (let i = 0; i < row.length; i += 2) {
+        const k = get(row[i]), v = row[i + 1];
+        if (k in op || k === "__proto__") throw Error("\u65E0\u6548\u5F52\u6863\u5B57\u6BB5");
+        op[k] = Array.isArray(v) && v.length === 1 && typeof v[0] === "number" ? get(v[0]) : v;
+      }
+      return op;
+    });
+    delete pack.dictionary;
+  }
+  return pack;
+}
+var Archive = class {
+  constructor() {
+    this.packs = [];
+    this.devices = /* @__PURE__ */ new Map();
+    this.retired = /* @__PURE__ */ new Set();
+    this.invalid = 0;
+    this.observed = /* @__PURE__ */ new Set();
+    this.cache = /* @__PURE__ */ new Map();
+  }
+  async decode(raw, id, parse) {
+    if (await digest(raw) !== id) throw Error("\u5FEB\u7167\u6821\u9A8C\u5931\u8D25");
+    const pack = decodePack(raw), state = pack.state;
+    if (pack.version !== 2 || !validTime(pack.time) || !Array.isArray(pack.devices) || !pack.devices.every(validId) || !Array.isArray(pack.segment) || !Array.isArray(state.appliedMoves) || !state.appliedMoves.every(validId) || !Number.isSafeInteger(state.moveClock) || state.moveClock < 0 || state.moveClock >= Number.MAX_SAFE_INTEGER)
+      throw Error("\u5FEB\u7167\u683C\u5F0F\u9519\u8BEF");
+    auditIndex(state);
+    const covered = new Set(state.appliedMoves);
+    if (covered.size !== state.appliedMoves.length) throw Error("\u91CD\u590D\u64CD\u4F5C\u7F16\u53F7");
+    for (const op of pack.segment) {
+      parse(JSON.stringify(op), op.id);
+      if (!covered.delete(op.id) || op.clock > state.moveClock) throw Error("\u65E5\u5FD7\u6BB5\u4E0E\u5FEB\u7167\u4E0D\u5339\u914D");
+    }
+    return { ...pack, id };
+  }
+  async scan(io, dir, files, parse, verify = false) {
+    const cache = /* @__PURE__ */ new Map(), devices = /* @__PURE__ */ new Map(), retired = /* @__PURE__ */ new Set();
+    let invalid = 0;
+    for (const path of files) {
+      if (!path.startsWith(dir + "/")) continue;
+      const name = path.slice(dir.length + 1);
+      if (!/^yqs-(pack|device|retired)-.*\.json$/.test(name)) continue;
+      try {
+        const match = /^yqs-(pack|device|retired)-([a-zA-Z0-9]+)\.json$/.exec(name);
+        if (!match || !validId(match[2])) throw Error();
+        const [, type, id] = match;
+        if (type === "pack") {
+          if (!hashPattern.test(id)) throw Error();
+          const known = !verify && this.cache.get(id);
+          cache.set(id, known || await this.decode(await io.read(path), id, parse));
+        } else {
+          const d = JSON.parse(await io.read(path));
+          if (d.id !== id || !validTime(d.time)) throw Error();
+          if (type === "retired") {
+            if (d.retired !== true) throw Error();
+            retired.add(id);
+          } else {
+            if (d.pack !== null && !hashPattern.test(d.pack)) throw Error();
+            devices.set(id, d);
+          }
+        }
+      } catch (e) {
+        invalid++;
+      }
+    }
+    this.cache = cache;
+    this.packs = [...cache.values()].sort(
+      (a, b) => b.state.appliedMoves.length - a.state.appliedMoves.length || (a.id < b.id ? 1 : -1)
+    );
+    for (const id of devices.keys()) this.observed.add(id);
+    this.devices = devices;
+    this.retired = retired;
+    this.invalid = invalid;
+  }
+  known(ops) {
+    const ids = /* @__PURE__ */ new Set([...this.observed, ...this.devices.keys()]);
+    for (const op of ops) ids.add(op.device);
+    for (const pack of this.packs) for (const id of pack.devices) ids.add(id);
+    for (const id of this.retired) ids.delete(id);
+    return ids;
+  }
+  eligible(state) {
+    const known = new Set(state.appliedMoves);
+    return this.packs.find((p) => p.state.appliedMoves.every((id) => known.has(id)));
+  }
+  pending(ops) {
+    const packed = /* @__PURE__ */ new Set();
+    for (const p of this.packs) for (const id of p.state.appliedMoves) packed.add(id);
+    return ops.filter((op) => !packed.has(op.id));
+  }
+  due(ops, now = Date.now()) {
+    var _a;
+    const head = new Set((_a = this.packs[0]) == null ? void 0 : _a.state.appliedMoves);
+    if (this.packs.some((p) => p.state.appliedMoves.some((id) => !head.has(id)))) return true;
+    const pending = this.pending(ops);
+    return pending.length > 0 && (pending.length >= 500 || pending.some((op) => now - op.time >= 7 * DAY) || new TextEncoder().encode(JSON.stringify(pending)).length >= 2 * 1024 * 1024);
+  }
+  async store(io, path, value, idle) {
+    idle();
+    await io.write(path, value);
+    if (await io.read(path) !== value) throw Error("\u5F52\u6863\u5199\u5165\u6821\u9A8C\u5931\u8D25");
+  }
+  async create(io, dir, device, state, ops, idle) {
+    auditIndex(state);
+    const ids = new Set(state.appliedMoves);
+    if (!validId(device) || this.invalid || ops.some((op) => !ids.has(op.id)) || this.packs.some((p) => p.state.appliedMoves.some((id2) => !ids.has(id2))))
+      throw Error("\u8FD8\u6709\u672A\u786E\u8BA4\u64CD\u4F5C");
+    const devices = this.known(ops);
+    devices.add(device);
+    const segment = this.pending(ops);
+    const previous = this.eligible(state);
+    if (!segment.length && previous && JSON.stringify(projectState(state)) === JSON.stringify(previous.state))
+      return previous.id;
+    const raw = encodePack({
+      version: 2,
+      state: projectState(state),
+      segment,
+      devices: [...devices].sort(),
+      time: Date.now()
+    });
+    const id = await digest(raw), path = dir + "/yqs-pack-" + id + ".json";
+    if (!await io.exists(path)) await this.store(io, path, raw, idle);
+    if (await digest(await io.read(path)) !== id) throw Error("\u5FEB\u7167\u56DE\u8BFB\u5931\u8D25");
+    return id;
+  }
+  async acknowledge(io, dir, id, state, idle) {
+    var _a;
+    if (!validId(id) || this.retired.has(id) || this.invalid) throw Error("\u8BBE\u5907\u767B\u8BB0\u6216\u5FEB\u7167\u65E0\u6548");
+    const pack = ((_a = this.eligible(state)) == null ? void 0 : _a.id) || null;
+    const old = this.devices.get(id);
+    if (old && old.pack === pack) return;
+    const d = { id, pack, time: Date.now() };
+    await this.store(io, dir + "/yqs-device-" + id + ".json", JSON.stringify(d), idle);
+    this.devices.set(id, d);
+  }
+  async retire(io, dir, id, idle) {
+    if (!validId(id)) throw Error("\u8BBE\u5907\u7F16\u53F7\u65E0\u6548");
+    const path = dir + "/yqs-retired-" + id + ".json";
+    if (!await io.exists(path))
+      await this.store(io, path, JSON.stringify({ id, time: Date.now(), retired: true }), idle);
+  }
+  async collect(io, dir, state, ops, idle, now = Date.now()) {
+    const head = this.eligible(state);
+    if (!io.remove || this.invalid || !head || head !== this.packs[0]) return 0;
+    const peers = this.known(ops);
+    if (!peers.size) return 0;
+    for (const id of peers) {
+      const ack = this.devices.get(id);
+      if ((ack == null ? void 0 : ack.pack) !== head.id || now - ack.time < DAY) return 0;
+    }
+    const covered = new Set(head.state.appliedMoves);
+    const candidates = /* @__PURE__ */ new Map();
+    const listed = new Set((await io.list(dir)).files);
+    for (const pack of this.packs) {
+      for (const op of pack.segment)
+        if (covered.has(op.id)) candidates.set(dir + "/yqs-move-" + op.id + ".json", JSON.stringify(op));
+    }
+    for (const p of this.packs.slice(3))
+      if (p.state.appliedMoves.every((id) => covered.has(id)))
+        candidates.set(dir + "/yqs-pack-" + p.id + ".json", p.id);
+    const safe = async () => {
+      var _a;
+      const entries = (await io.list(dir)).files;
+      for (const path of entries) {
+        if (!path.startsWith(dir + "/")) continue;
+        const name = path.slice(dir.length + 1);
+        const match = /^yqs-device-([a-zA-Z0-9]+)\.json$/.exec(name);
+        if (match && !peers.has(match[1]) && !this.retired.has(match[1])) throw Error("\u6709\u65B0\u8BBE\u5907\u52A0\u5165\uFF0C\u8BF7\u7B49\u5F85\u786E\u8BA4");
+        if (/^yqs-pack-/.test(name) && !listed.has(path)) throw Error("\u51FA\u73B0\u65B0\u5FEB\u7167\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
+      }
+      if (await digest(await io.read(dir + "/yqs-pack-" + head.id + ".json")) !== head.id)
+        throw Error("\u5FEB\u7167\u5DF2\u53D8\u5316");
+      for (const id of peers) {
+        const d = JSON.parse(await io.read(dir + "/yqs-device-" + id + ".json"));
+        if (d.id !== id || d.pack !== head.id || d.time !== ((_a = this.devices.get(id)) == null ? void 0 : _a.time))
+          throw Error("\u8BBE\u5907\u786E\u8BA4\u5DF2\u53D8\u5316");
+      }
+    };
+    let count = 0;
+    for (const [path, expected] of candidates) {
+      if (!listed.has(path)) continue;
+      if (!await io.exists(path)) continue;
+      const raw = await io.read(path);
+      if ((hashPattern.test(expected) ? await digest(raw) : JSON.stringify(JSON.parse(raw))) !== expected)
+        throw Error("\u65E5\u5FD7\u5185\u5BB9\u5DF2\u53D8\u5316");
+      if (count % 32 === 0) await safe();
+      idle();
+      await io.remove(path);
+      count++;
+    }
+    return count;
+  }
+};
+
+// src/order-journal.ts
+var token = /^[a-zA-Z0-9]{12,40}$/;
+var namePattern = /^yqs-move-([a-zA-Z0-9]{12,40})\.json$/;
+var identity = (v) => typeof v === "string" && v.length > 0 && v.length <= 256 && v.trim() === v && !/[\u0000-\u001f/\\]/.test(v) && !Object.prototype.hasOwnProperty.call(Object.prototype, v);
+var validToken = (v) => typeof v === "string" && token.test(v);
+function parseMove(raw, id) {
+  const a = JSON.parse(raw);
+  if (!a || a.version !== 1 || a.id !== id || !validToken(id) || !validToken(a.device) || !Number.isSafeInteger(a.clock) || a.clock < 1 || a.clock >= Number.MAX_SAFE_INTEGER || !Number.isSafeInteger(a.time) || a.time < 0 || a.time > 864e13 || !identity(a.folder) || !identity(a.source) || !identity(a.target) || a.source === a.target || typeof a.before !== "boolean" || a.inverseOf !== void 0 && !validToken(a.inverseOf) || ![a.previous, a.next].every((v) => v === null || identity(v) && v !== a.source)) {
+    throw new Error("\u65E0\u6548\u7684\u6392\u5E8F\u64CD\u4F5C");
+  }
+  return a;
+}
+function validateApplied(value) {
+  if (value === void 0) return;
+  if (!Array.isArray(value) || !value.every(validToken)) throw new Error("\u65E0\u6548\u7684\u6392\u5E8F\u5FEB\u7167\u7D22\u5F15");
+  return [...new Set(value)];
+}
+function parseOperation(raw, id) {
+  const op = JSON.parse(raw);
+  if ((op == null ? void 0 : op.version) === 1) return parseMove(raw, id);
+  if (!op || op.version !== 2 || !validToken(id) || op.id !== id || !validToken(op.device) || !Number.isSafeInteger(op.clock) || op.clock < 1 || op.clock >= Number.MAX_SAFE_INTEGER || !Number.isSafeInteger(op.time) || op.time < 0 || op.time > 864e13)
+    throw Error("\u65E0\u6548\u64CD\u4F5C");
+  if (op.kind === "RESOLVE") {
+    if (!validToken(op.ignored) || op.ignored === op.id) throw Error("\u65E0\u6548\u7684\u51B2\u7A81\u5904\u7406\u8BB0\u5F55");
+  } else validateBatch(op);
+  return op;
+}
+function compareMoves(a, b) {
+  if (a.clock !== b.clock) return a.clock - b.clock;
+  if (a.device !== b.device) return a.device < b.device ? -1 : 1;
+  return a.id === b.id ? 0 : a.id < b.id ? -1 : 1;
+}
+function inverseAnchor(op, current) {
+  if (!current.includes(op.source)) return null;
+  if (op.previous && current.includes(op.previous)) return { target: op.previous, before: false };
+  if (op.next && current.includes(op.next)) return { target: op.next, before: true };
+  return null;
+}
+var OrderJournal = class {
+  constructor(cache) {
+    this.records = /* @__PURE__ */ new Map();
+    this.ordered = [];
+    this.archive = new Archive();
+    this.invalid = 0;
+    this.skipped = /* @__PURE__ */ new Set();
+    this.revision = 0;
+    this.prefix = null;
+    this.clock = 0;
+    this.cache = cache;
+    try {
+      const candidate = cache == null ? void 0 : cache.read();
+      if (Array.isArray(candidate == null ? void 0 : candidate.ids) && candidate.ids.length && Array.isArray(candidate.folders))
+        this.prefix = candidate;
+    } catch (e) {
+    }
+  }
+  get history() {
+    return this.ordered;
+  }
+  checkpoint(ops, base, orders) {
+    var _a;
+    const folders = [];
+    for (const key3 of new Set(ops.map((op) => op.folder))) {
+      const initial = base.orderByFolder[key3];
+      const rank = new Map(initial.map((id, i) => [id, i]));
+      if (rank.size !== initial.length) return;
+      folders.push({ key: key3, base: initial.slice(), indexes: orders[key3].map((id) => rank.get(id)) });
+    }
+    this.prefix = { ids: ops.map((op) => op.id), folders };
+    try {
+      (_a = this.cache) == null ? void 0 : _a.write(this.prefix);
+    } catch (e) {
+    }
+  }
+  restorePrefix(ops, orders) {
+    const prefix = this.prefix;
+    if (!prefix || prefix.ids.length > ops.length || !prefix.ids.every((id, i) => ops[i].id === id)) return 0;
+    const expected = new Set(ops.slice(0, prefix.ids.length).map((op) => op.folder));
+    const patch = /* @__PURE__ */ new Map();
+    for (const part of prefix.folders) {
+      if (!part || !expected.delete(part.key)) return 0;
+      const initial = orders[part.key];
+      const ix = part.indexes;
+      if (!initial || !Array.isArray(ix) || ix.length !== initial.length || JSON.stringify(initial) !== JSON.stringify(part.base) || new Set(ix).size !== ix.length || !ix.every((i) => Number.isInteger(i) && i >= 0 && i < initial.length))
+        return 0;
+      patch.set(
+        part.key,
+        ix.map((i) => initial[i])
+      );
+    }
+    if (expected.size) return 0;
+    for (const [key3, values] of patch) orders[key3] = values;
+    return prefix.ids.length;
+  }
+  update(records) {
+    var _a;
+    this.records = records;
+    this.ordered = Array.from(records.values()).sort(compareMoves);
+    this.clock = Math.max(this.clock, ((_a = this.ordered[this.ordered.length - 1]) == null ? void 0 : _a.clock) || 0);
+    this.revision++;
+  }
+  async scan(io, dir, verify = false) {
+    var _a, _b, _c, _d;
+    const { files } = await io.list(dir);
+    const next = /* @__PURE__ */ new Map();
+    verify = verify || this.invalid > 0;
+    const previousHead = (_a = this.archive.packs[0]) == null ? void 0 : _a.id;
+    await this.archive.scan(io, dir, files, parseOperation, verify);
+    if (previousHead !== ((_b = this.archive.packs[0]) == null ? void 0 : _b.id)) this.revision++;
+    let invalid = this.archive.invalid;
+    const include = (op) => {
+      const previous = next.get(op.id) || this.records.get(op.id);
+      if (previous && JSON.stringify(previous) !== JSON.stringify(op)) {
+        invalid++;
+        return;
+      }
+      next.set(op.id, op);
+    };
+    for (const pack of this.archive.packs) for (const op of pack.segment) include(op);
+    for (const path of files) {
+      const name = path.slice(dir.length + 1);
+      if (path !== dir + "/" + name || !name.startsWith("yqs-move-") || !name.endsWith(".json")) continue;
+      const id = (_c = namePattern.exec(name)) == null ? void 0 : _c[1];
+      if (!id) {
+        invalid++;
+        continue;
+      }
+      const known = this.records.get(id);
+      if (known && !verify) {
+        include(known);
+        continue;
+      }
+      try {
+        include(parseOperation(await io.read(path), id));
+      } catch (e) {
+        invalid++;
+      }
+    }
+    this.invalid = invalid;
+    const removed = [...this.records.keys()].filter((id) => !next.has(id));
+    const archived = new Set((_d = this.archive.packs[0]) == null ? void 0 : _d.state.appliedMoves);
+    if (removed.some((id) => !archived.has(id))) {
+      this.invalid++;
+      return;
+    }
+    if (removed.length || next.size !== this.records.size) this.update(next);
+  }
+  async batch(io, dir, id, device, body, idle) {
+    if (this.invalid) throw Error("\u65E5\u5FD7\u4E0D\u5B8C\u6574");
+    const raw = JSON.stringify({ version: 2, id, device, time: Date.now(), clock: this.clock + 1, ...body });
+    const op = parseOperation(raw, id);
+    const path = dir + "/yqs-move-" + id + ".json";
+    if (this.records.has(id) || await io.exists(path)) throw Error("\u64CD\u4F5C\u7F16\u53F7\u51B2\u7A81");
+    idle();
+    await io.write(path, raw);
+    if (await io.read(path) !== raw) throw Error("\u65E5\u5FD7\u5199\u5165\u6821\u9A8C\u5931\u8D25");
+    this.update(new Map(this.records).set(id, op));
+    return op;
+  }
+  async append(io, dir, id, device, folder, order, source, target, before, idle, inverseOf) {
+    var _a, _b;
+    const i = order.indexOf(source);
+    if (this.invalid || i < 0 || !order.includes(target) || new Set(order).size !== order.length)
+      throw new Error("\u6392\u5E8F\u8BB0\u5F55\u4E0D\u5B8C\u6574\u6216\u9879\u76EE\u5DF2\u79FB\u52A8\uFF0C\u8BF7\u68C0\u67E5\u540C\u6B65\u72B6\u6001");
+    const raw = JSON.stringify({
+      version: 1,
+      id,
+      device,
+      time: Date.now(),
+      clock: this.clock + 1,
+      folder,
+      source,
+      target,
+      before,
+      previous: (_a = order[i - 1]) != null ? _a : null,
+      next: (_b = order[i + 1]) != null ? _b : null,
+      inverseOf
+    });
+    const op = parseMove(raw, id);
+    const path = dir + "/yqs-move-" + id + ".json";
+    if (this.records.has(id) || await io.exists(path)) throw new Error("\u6392\u5E8F\u64CD\u4F5C\u7F16\u53F7\u51B2\u7A81");
+    idle();
+    await io.write(path, raw);
+    if (await io.read(path) !== raw) throw new Error("\u6392\u5E8F\u64CD\u4F5C\u56DE\u8BFB\u4E0D\u4E00\u81F4\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u540C\u6B65");
+    this.update(new Map(this.records).set(id, op));
+    return op;
+  }
+  // Checkpoints are acceleration only: a late offline record inserted anywhere
+  // in the prefix invalidates the checkpoint. No history is deleted.
+  project(snapshot) {
+    var _a;
+    this.skipped.clear();
+    if (snapshot.moveClock !== void 0) {
+      if (!Number.isSafeInteger(snapshot.moveClock) || snapshot.moveClock < 0 || snapshot.moveClock >= Number.MAX_SAFE_INTEGER)
+        throw new Error("\u65E0\u6548\u7684\u6392\u5E8F\u903B\u8F91\u65F6\u949F");
+      this.clock = Math.max(this.clock, snapshot.moveClock);
+    }
+    const head = (_a = this.archive.packs[0]) == null ? void 0 : _a.state;
+    const have = new Set(snapshot.appliedMoves);
+    if (head && head.appliedMoves.some((id) => !have.has(id) && !this.records.has(id))) {
+      const included = new Set(head.appliedMoves);
+      if ([...have].some((id) => !included.has(id))) throw Error("\u5FEB\u7167\u5206\u652F\u4E0D\u4E00\u81F4\uFF0C\u7B49\u5F85\u5B8C\u6574\u540C\u6B65");
+      snapshot = { ...snapshot, ...JSON.parse(JSON.stringify(head)) };
+      this.clock = Math.max(this.clock, head.moveClock || 0);
+    }
+    const covered = new Set(snapshot.appliedMoves || []);
+    const ops = this.ordered.filter((op) => !covered.has(op.id));
+    if (!ops.length) return snapshot;
+    const ignored = /* @__PURE__ */ new Set();
+    for (const op of ops)
+      if (op.version === 2 && op.kind === "RESOLVE") {
+        const previous = this.records.get(op.ignored);
+        if (previous && !(previous.version === 2 && previous.kind === "RESOLVE") && previous.clock < op.clock)
+          ignored.add(op.ignored);
+      }
+    let orders = { ...snapshot.orderByFolder };
+    const simple = ops.every((op) => op.version === 1);
+    const start = simple ? this.restorePrefix(ops, orders) : 0;
+    for (let i = 0; i < start; i++) covered.add(ops[i].id);
+    const boundary = ops.length - ops.length % 64;
+    for (let i = start; i < ops.length; i++) {
+      const op = ops[i];
+      if (ignored.has(op.id)) {
+        covered.add(op.id);
+        continue;
+      }
+      if (op.version === 2 && op.kind === "RESOLVE") {
+        if (!covered.has(op.ignored)) this.skipped.add(op.id);
+        else covered.add(op.id);
+        continue;
+      }
+      if (op.version === 2) {
+        const result = applyBatch({ ...snapshot, orderByFolder: orders }, op);
+        if (!result) {
+          this.skipped.add(op.id);
+          continue;
+        }
+        snapshot = result;
+        orders = result.orderByFolder;
+        covered.add(op.id);
+        continue;
+      }
+      const order = orders[op.folder];
+      if (!(order == null ? void 0 : order.includes(op.source)) || !order.includes(op.target) || order.indexOf(op.source) !== order.lastIndexOf(op.source) || order.indexOf(op.target) !== order.lastIndexOf(op.target)) {
+        this.skipped.add(op.id);
+        continue;
+      }
+      const next = order.filter((g) => g !== op.source);
+      next.splice(next.indexOf(op.target) + (op.before ? 0 : 1), 0, op.source);
+      orders[op.folder] = next;
+      covered.add(op.id);
+      if (simple && i + 1 === boundary && !this.skipped.size)
+        this.checkpoint(ops.slice(0, boundary), snapshot, orders);
+    }
+    return { ...snapshot, orderByFolder: orders, moveClock: this.clock, appliedMoves: Array.from(covered).sort() };
+  }
+};
 
 // main.ts
 var MANIFEST_NAME = "_yuque_order.json";
@@ -1163,11 +1828,28 @@ var IdentitySelectionModal = class extends import_obsidian.Modal {
 var YqOrderDragPlugin = class extends import_obsidian.Plugin {
   constructor() {
     super(...arguments);
+    this.journal = new OrderJournal({
+      read: () => {
+        var _a, _b;
+        return (_b = (_a = this.app).loadLocalStorage) == null ? void 0 : _b.call(_a, "yuque-sorting-checkpoint-v1");
+      },
+      write: (value) => {
+        var _a, _b;
+        if (JSON.stringify(value).length < 512e3) (_b = (_a = this.app).saveLocalStorage) == null ? void 0 : _b.call(_a, "yuque-sorting-checkpoint-v1", value);
+      }
+    });
+    this.journalRevision = 0;
+    this.structurePending = false;
+    this.renames = [];
+    this.deviceToken = "";
+    this.maintaining = false;
+    this.maintenanceIssue = "";
     this.storageState = "ready";
     this.hasTrustedMemoryData = false;
     this.storageRaw = null;
     this.storageBaseline = null;
     this.storageConflict = null;
+    this.rejectedRevision = -1;
     this.rejectedStorageRaw = null;
     this.storageCheckPromise = null;
     this.storageOperation = Promise.resolve();
@@ -1210,6 +1892,501 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     this.autoCopyCreatedDirectories = /* @__PURE__ */ new Set();
     this.dropInProgress = false;
     this.handledRenames = /* @__PURE__ */ new WeakMap();
+    this.conflictModal = null;
+    this.inboundTimer = null;
+  }
+  operationId() {
+    return createGuid("f", 72).slice(2) + createGuid("f", 72).slice(2);
+  }
+  changedTree(rename) {
+    if (this.usesJournal && (this.data.settings.persistOrderOnCreateDelete || this.dropInProgress || this.undoInProgress)) {
+      this.structurePending = true;
+      if (rename) this.renames.push(rename);
+    }
+    this.queueSave();
+  }
+  // A rename can leave both order arrays unchanged. Capture that intent along
+  // with the final path and placement after all related vault events settle.
+  async saveStructure(base, raw) {
+    const count = this.renames.length;
+    const desired = this.cloneOrderData(this.data);
+    const changes = diffIndex(base, desired, this.renames.slice(0, count));
+    if (!changes.length) {
+      this.structurePending = false;
+      this.renames.splice(0, count);
+      return;
+    }
+    const id = this.operationId(), device = this.deviceId();
+    const preview = applyBatch(base, {
+      version: 2,
+      kind: "STRUCTURE",
+      id,
+      device,
+      changes,
+      clock: 1,
+      time: Date.now()
+    });
+    if (!preview) throw Error("\u7ED3\u6784\u53D8\u5316\u65E0\u6CD5\u5B89\u5168\u5408\u5E76\uFF0C\u5DF2\u4FDD\u7559\u672C\u5730\u4FEE\u6539");
+    const equivalent = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
+    if (!equivalent(preview.orderByFolder, desired.orderByFolder) || !equivalent(preview.fileGuids, desired.fileGuids) || !equivalent(preview.folderGuids, desired.folderGuids))
+      throw Error("\u7ED3\u6784\u53D8\u66F4\u5305\u542B\u5176\u4ED6\u987A\u5E8F\u8C03\u6574\uFF0C\u8BF7\u5148\u68C0\u67E5\u76EE\u5F55");
+    const before = JSON.stringify(this.data);
+    this.structurePending = false;
+    try {
+      await this.journal.batch(
+        this.app.vault.adapter,
+        this.journalDir(),
+        id,
+        device,
+        { kind: "STRUCTURE", changes },
+        () => this.assertSyncIdle()
+      );
+    } catch (error) {
+      this.structurePending = true;
+      throw error;
+    }
+    this.renames.splice(0, count);
+    const projected = this.journal.project(this.parseOrderData(raw));
+    if (this.journal.skipped.has(id)) new import_obsidian.Notice("\u7ED3\u6784\u8BB0\u5F55\u6709\u51B2\u7A81\uFF0C\u5DF2\u4FDD\u7559\u4E24\u4EFD\u8BB0\u5F55\u3002\u8BF7\u5728\u6392\u5E8F\u5386\u53F2\u4E2D\u6838\u5BF9\u3002", 1e4);
+    if (before === JSON.stringify(this.data)) {
+      this.data.orderByFolder = projected.orderByFolder;
+      this.data.fileGuids = projected.fileGuids;
+      this.data.folderGuids = projected.folderGuids;
+      if (!equivalent(projected.fileGuids, desired.fileGuids)) this.guidByPath.clear();
+    }
+    this.data.tombstones = projected.tombstones;
+    this.data.generations = projected.generations;
+    this.data.appliedMoves = projected.appliedMoves;
+    this.data.moveClock = projected.moveClock;
+    this.storageBaseline = this.cloneOrderData(projected);
+    this.journalRevision = this.journal.revision;
+    this.refreshExplorer();
+  }
+  deviceId() {
+    var _a, _b, _c, _d;
+    if (!this.deviceToken) {
+      const key3 = "yuque-sorting-device-v1";
+      let saved;
+      try {
+        saved = (_b = (_a = this.app).loadLocalStorage) == null ? void 0 : _b.call(_a, key3);
+      } catch (e) {
+      }
+      this.deviceToken = typeof saved === "string" && /^[A-Za-z0-9]{12,40}$/.test(saved) ? saved : createGuid("f", 72).slice(2) + createGuid("f", 72).slice(2);
+      if (saved !== this.deviceToken) {
+        try {
+          (_d = (_c = this.app).saveLocalStorage) == null ? void 0 : _d.call(_c, key3, this.deviceToken);
+        } catch (e) {
+        }
+      }
+    }
+    return this.deviceToken;
+  }
+  journalDir() {
+    return (0, import_obsidian.normalizePath)(`${this.app.vault.configDir}/plugins/${this.manifest.id}`);
+  }
+  get usesJournal() {
+    var _a, _b, _c;
+    return !!((_c = (_b = (_a = this.app) == null ? void 0 : _a.vault) == null ? void 0 : _b.adapter) == null ? void 0 : _c.list) && (this.sharesOrder || this.journal.history.length > 0 || this.journal.archive.packs.length > 0);
+  }
+  async scanJournal(verify = false) {
+    var _a, _b;
+    const io = this.app.vault.adapter;
+    if (!(io == null ? void 0 : io.list)) return;
+    const previous = this.journal.invalid;
+    await this.journal.scan(io, this.journalDir(), verify);
+    if (this.journal.archive.retired.size && this.journal.archive.retired.has(this.deviceId())) {
+      this.deviceToken = this.operationId();
+      try {
+        (_b = (_a = this.app).saveLocalStorage) == null ? void 0 : _b.call(_a, "yuque-sorting-device-v1", this.deviceToken);
+      } catch (e) {
+      }
+    }
+    if (!previous && this.journal.invalid) new import_obsidian.Notice("\u90E8\u5206\u6392\u5E8F\u8BB0\u5F55\u4E0D\u5B8C\u6574\uFF0C\u5DF2\u6682\u505C\u8C03\u5E8F\u3002\u8BF7\u68C0\u67E5\u6392\u5E8F\u5386\u53F2\u3002");
+  }
+  async commitMove(folder, source, target, before, inverseOf) {
+    if (!this.usesJournal) {
+      this.data.orderByFolder[folder] = moveGuid(this.data.orderByFolder[folder] || [], source, target, before);
+      await this.forceSave();
+      this.refreshExplorer();
+      return;
+    }
+    await this.flushSave();
+    await this.withStorageLock(async () => {
+      this.assertSyncIdle();
+      await this.scanJournal();
+      const raw = await this.readOrderDataRaw();
+      if (this.storageState !== "ready" || raw === null || raw !== this.storageRaw || this.journalRevision !== this.journal.revision || !this.storageBaseline || JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)) {
+        throw new Error("\u76EE\u5F55\u5DF2\u53D8\u5316\uFF0C\u8BF7\u68C0\u67E5\u540C\u6B65\u540E\u7684\u6392\u5E8F\u6570\u636E\u518D\u91CD\u8BD5");
+      }
+      const previous = this.data.orderByFolder[folder] || [];
+      if (previous.includes(source) && previous.includes(target) && source !== target && previous.indexOf(source) === previous.indexOf(target) + (before ? -1 : 1))
+        return;
+      const op = await this.journal.append(
+        this.app.vault.adapter,
+        this.journalDir(),
+        createGuid("f", 72).slice(2) + createGuid("f", 72).slice(2),
+        this.deviceId(),
+        folder,
+        previous,
+        source,
+        target,
+        before,
+        () => this.assertSyncIdle(),
+        inverseOf
+      );
+      const projected = this.journal.project(this.parseOrderData(raw));
+      if (this.journal.skipped.has(op.id)) throw new Error("\u9879\u76EE\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u6392\u5E8F");
+      if (this.data.orderByFolder[folder] === previous) {
+        this.data.orderByFolder[folder] = projected.orderByFolder[folder];
+      } else {
+        const items = this.data.orderByFolder[folder];
+        if ((items == null ? void 0 : items.includes(source)) && items.includes(target))
+          this.data.orderByFolder[folder] = moveGuid(items, source, target, before);
+      }
+      this.data.appliedMoves = projected.appliedMoves;
+      this.data.moveClock = projected.moveClock;
+      this.storageBaseline = projected;
+      this.journalRevision = this.journal.revision;
+      this.refreshExplorer();
+    });
+  }
+  async saveCompatibilitySnapshot() {
+    await this.flushSave();
+    await this.withStorageLock(async () => {
+      var _a;
+      this.assertSyncIdle();
+      await this.scanJournal();
+      const raw = await this.readOrderDataRaw();
+      if (this.storageState !== "ready" || !raw || raw !== this.storageRaw || this.journal.invalid || this.journalRevision !== this.journal.revision || this.journal.skipped.size || JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)) {
+        throw new Error("\u5B58\u5728\u672A\u5904\u7406\u7684\u53D8\u5316\u6216\u8BB0\u5F55\uFF0C\u8BF7\u68C0\u67E5\u540C\u6B65\u540E\u91CD\u8BD5");
+      }
+      const existing = this.parseOrderData(raw);
+      if (!((_a = this.data.appliedMoves) == null ? void 0 : _a.length) || JSON.stringify(existing.appliedMoves) === JSON.stringify(this.data.appliedMoves))
+        return;
+      const next = JSON.stringify(this.data, null, 2);
+      const adapter = this.app.vault.adapter;
+      if (!adapter.process) throw new Error("\u5F53\u524D\u5B58\u50A8\u4E0D\u652F\u6301\u5B89\u5168\u5199\u5165\u5FEB\u7167");
+      await this.backUpOrderData(raw);
+      await adapter.process(this.orderDataPath(), (value) => {
+        this.assertSyncIdle();
+        if (value !== raw || JSON.stringify(this.data, null, 2) !== next)
+          throw new Error("\u751F\u6210\u5FEB\u7167\u671F\u95F4\u987A\u5E8F\u5DF2\u53D8\u5316");
+        return next;
+      });
+      this.storageRaw = next;
+      this.storageBaseline = JSON.parse(next);
+    });
+  }
+  async rebuildFromArchive(id) {
+    await this.withStorageLock(async () => {
+      this.assertSyncIdle();
+      if (this.storageState === "ready" || this.storageConflict || this.saveDirty || this.hasTrustedMemoryData)
+        throw Error("\u8BF7\u5148\u5904\u7406\u672C\u5730\u4FEE\u6539\u6216\u4F7F\u7528\u5185\u5B58\u6062\u590D");
+      await this.scanJournal(true);
+      const pack = this.journal.archive.packs[0];
+      if (!pack || pack.id !== id || this.journal.invalid) throw Error("\u5F52\u6863\u4E0D\u5B8C\u6574\u6216\u5DF2\u53D8\u5316");
+      const raw = await this.readOrderDataRaw();
+      if (raw !== this.storageRaw && raw !== this.rejectedStorageRaw) throw Error("\u914D\u7F6E\u5DF2\u53D8\u5316");
+      if (raw !== null) {
+        let valid = true;
+        try {
+          this.parseOrderData(raw);
+        } catch (e) {
+          valid = false;
+        }
+        if (valid) throw Error("\u68C0\u6D4B\u5230\u6709\u6548\u914D\u7F6E\uFF0C\u8BF7\u91CD\u65B0\u52A0\u8F7D");
+        const backup = await this.backUpOrderData(raw);
+        if (await this.app.vault.adapter.read(backup) !== raw) throw Error("\u539F\u914D\u7F6E\u5907\u4EFD\u5931\u8D25");
+      }
+      const state = this.journal.project(this.normalizeData(JSON.parse(JSON.stringify(pack.state))));
+      if (this.journal.skipped.size) throw Error("\u4ECD\u6709\u5F85\u5339\u914D\u64CD\u4F5C\uFF0C\u6682\u4E0D\u91CD\u5EFA");
+      auditIndex(state);
+      const next = JSON.stringify(state, null, 2);
+      const io = this.app.vault.adapter;
+      if (await this.readOrderDataRaw() !== raw) throw Error("\u6062\u590D\u524D\u914D\u7F6E\u5DF2\u53D8\u5316");
+      this.assertSyncIdle();
+      if (raw !== null) {
+        if (!io.process) throw Error("\u5B58\u50A8\u4E0D\u652F\u6301\u5B89\u5168\u66FF\u6362");
+        await io.process(this.orderDataPath(), (value) => {
+          this.assertSyncIdle();
+          if (value !== raw) throw Error("\u6062\u590D\u65F6\u914D\u7F6E\u5DF2\u53D8\u5316");
+          return next;
+        });
+      } else await io.write(this.orderDataPath(), next);
+      if (await this.readOrderDataRaw() !== next) throw Error("\u6062\u590D\u540E\u56DE\u8BFB\u5F02\u5E38\uFF0C\u8BF7\u68C0\u67E5\u540C\u6B65");
+      await this.acceptExternalOrderData(next);
+    });
+  }
+  async maintainHistory(action, target = "") {
+    if (this.maintaining) throw Error("\u6B63\u5728\u68C0\u67E5\u5386\u53F2");
+    this.maintaining = true;
+    try {
+      await this.checkExternalOrderData();
+      return await this.withStorageLock(async () => {
+        const io = this.app.vault.adapter, dir = this.journalDir(), archive = this.journal.archive;
+        const idle = () => {
+          this.assertSyncIdle();
+          if (this.storageState !== "ready" || this.saveDirty || this.identityMaintenanceInProgress || this.transferInProgress || this.structurePending)
+            throw Error("\u8BF7\u7B49\u5F85\u672C\u5730\u64CD\u4F5C\u5B8C\u6210");
+        };
+        idle();
+        await this.scanJournal(action !== "auto");
+        const raw = await this.readOrderDataRaw();
+        if (this.journal.invalid || !raw || raw !== this.storageRaw || this.journalRevision !== this.journal.revision || JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline))
+          throw Error("\u6392\u5E8F\u6570\u636E\u5C1A\u672A\u7A33\u5B9A\u6216\u6821\u9A8C\u5931\u8D25");
+        auditIndex(this.data);
+        if (action === "resolve") {
+          const record = this.journal.history.find((o) => o.id === target);
+          if (!record || record.version === 2 && record.kind === "RESOLVE" || !this.journal.skipped.has(target))
+            throw Error("\u5F85\u5904\u7406\u72B6\u6001\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
+          await this.journal.batch(
+            io,
+            dir,
+            this.operationId(),
+            this.deviceId(),
+            { kind: "RESOLVE", ignored: target },
+            idle
+          );
+          await this.acceptExternalOrderData(raw);
+          return "\u5DF2\u8BB0\u5F55\u4FDD\u7559\u5F53\u524D\u7ED3\u679C\u7684\u9009\u62E9";
+        }
+        if (this.journal.skipped.size) throw Error("\u4ECD\u6709\u5F85\u5339\u914D\u64CD\u4F5C\uFF0C\u8BF7\u68C0\u67E5\u5386\u53F2");
+        if (action === "verify") return "\u5DF2\u6821\u9A8C\u6392\u5E8F\u3001\u8DEF\u5F84\u6620\u5C04\u3001\u5220\u9664\u6807\u8BB0\u3001\u65E5\u5FD7\u548C\u5FEB\u7167";
+        const device = this.deviceId(), ops = this.journal.history;
+        if (action === "retire") {
+          if (target === device || !archive.known(ops).has(target)) throw Error("\u65E0\u6CD5\u79FB\u9664\u6B64\u8BBE\u5907");
+          await archive.retire(io, dir, target, idle);
+          return "\u5DF2\u79FB\u9664\u8BBE\u5907\uFF0C\u539F\u6709\u8BB0\u5F55\u4FDD\u7559";
+        }
+        if (action === "restore") {
+          const pack = archive.packs.find((p) => p.id === target);
+          if (!pack) throw Error("\u5FEB\u7167\u5DF2\u53D8\u5316");
+          await this.journal.batch(
+            io,
+            dir,
+            this.operationId(),
+            device,
+            { kind: "REVERT", snapshot: target, orders: pack.state.orderByFolder },
+            idle
+          );
+          await this.acceptExternalOrderData(raw);
+          return "\u5DF2\u6062\u590D\u4ECD\u5728\u539F\u76EE\u5F55\u4E2D\u7684\u9879\u76EE\u987A\u5E8F";
+        }
+        if (action === "create" || action === "auto" && archive.due(ops)) {
+          await archive.create(io, dir, device, this.data, ops, idle);
+          await this.scanJournal(true);
+          if (this.journal.invalid || ops !== this.journal.history) throw Error("\u5F52\u6863\u540E\u53D1\u73B0\u53D8\u5316\uFF0C\u7A0D\u540E\u91CD\u8BD5");
+          this.journalRevision = this.journal.revision;
+        }
+        if (await this.readOrderDataRaw() !== raw) throw Error("\u914D\u7F6E\u5DF2\u66F4\u65B0\uFF0C\u6682\u7F13\u786E\u8BA4");
+        await archive.acknowledge(io, dir, device, this.data, idle);
+        this.maintenanceIssue = "";
+        if (action === "create") return "\u5DF2\u751F\u6210\u5E76\u6821\u9A8C\u5FEB\u7167";
+        if (action === "auto" && !archive.packs.length) return "";
+        const count = await archive.collect(io, dir, this.data, ops, idle);
+        if (count) {
+          await this.scanJournal();
+          if (this.journalRevision !== this.journal.revision && !this.syncBusy && await this.readOrderDataRaw() === raw)
+            await this.acceptExternalOrderData(raw);
+        }
+        return count ? "\u5DF2\u6E05\u7406 " + count + " \u4E2A\u5197\u4F59\u6587\u4EF6" : "\u6CA1\u6709\u6EE1\u8DB3\u5B89\u5168\u6E05\u7406\u6761\u4EF6\u7684\u6587\u4EF6";
+      });
+    } finally {
+      this.maintaining = false;
+    }
+  }
+  async openHistory() {
+    var _a, _b, _c, _d, _e;
+    await this.checkExternalOrderData();
+    const modal = new import_obsidian.Modal(this.app);
+    modal.setTitle("\u591A\u8BBE\u5907\u6392\u5E8F\u4E0E\u5386\u53F2");
+    const ops = this.journal.history;
+    const device = this.deviceId();
+    const state = this.storageState !== "ready" ? "\u7B49\u5F85\u6709\u6548\u914D\u7F6E\u6216\u51B2\u7A81\u5904\u7406" : this.syncBusy ? "\u540C\u6B65\u4E2D" : ((_b = (_a = this.fastNoteSync) == null ? void 0 : _a.websocket) == null ? void 0 : _b.isAuth) ? "\u5DF2\u8FDE\u63A5\u540C\u6B65\u670D\u52A1" : "\u672C\u5730\u6216\u79BB\u7EBF";
+    const snapshots = ((_d = (_c = this.storageBaseline) == null ? void 0 : _c.appliedMoves) == null ? void 0 : _d.length) || 0;
+    modal.contentEl.createEl("p", {
+      text: `${state} \xB7 \u672C\u673A ${device.slice(-6)} \xB7 \u5171 ${ops.length} \u6761\u64CD\u4F5C \xB7 \u5DF2\u7EB3\u5165\u5F53\u524D\u987A\u5E8F ${snapshots} \u6761`
+    });
+    modal.contentEl.createEl("p", {
+      text: `\u5F85\u5339\u914D ${this.journal.skipped.size} \u6761 \xB7 \u5F02\u5E38 ${this.journal.invalid} \u6761\u3002\u8FD9\u91CC\u53EA\u663E\u793A\u672C\u673A\u5DF2\u6536\u5230\u7684\u8BB0\u5F55\uFF0C\u65E0\u6CD5\u786E\u8BA4\u5176\u4ED6\u8BBE\u5907\u662F\u5426\u5DF2\u63A5\u6536\u3002`
+    });
+    if (snapshots && this.storageState === "ready" && !this.syncBusy && !this.journal.invalid && !this.journal.skipped.size) {
+      new import_obsidian.Setting(modal.contentEl).setName("\u4FDD\u5B58\u517C\u5BB9\u5FEB\u7167").setDesc("\u5C06\u5F53\u524D\u987A\u5E8F\u5199\u5165 data.json\uFF0C\u4FDD\u7559\u589E\u91CF\u5386\u53F2\u548C\u65E7\u914D\u7F6E\u5907\u4EFD\u3002").addButton(
+        (b) => b.setButtonText("\u4FDD\u5B58\u5FEB\u7167").onClick(() => {
+          new ConfirmActionModal(
+            this.app,
+            "\u4FDD\u5B58\u517C\u5BB9\u5FEB\u7167",
+            "\u8BF7\u5148\u786E\u8BA4\u5404\u8BBE\u5907\u5DF2\u5B8C\u6210\u540C\u6B65\u3002\u5FEB\u7167\u53EA\u5305\u542B\u672C\u673A\u5DF2\u6536\u5230\u7684\u6392\u5E8F\u3002",
+            "\u4FDD\u5B58",
+            (ok) => {
+              if (!ok) return;
+              modal.close();
+              void this.saveCompatibilitySnapshot().then(() => new import_obsidian.Notice("\u517C\u5BB9\u5FEB\u7167\u5DF2\u662F\u6700\u65B0")).catch((error) => new import_obsidian.Notice(String(error)));
+            }
+          ).open();
+        })
+      );
+    }
+    if (this.usesJournal) {
+      const archive = this.journal.archive;
+      const latest = archive.packs[0];
+      if (latest && this.storageState !== "ready" && !this.hasTrustedMemoryData && !this.storageConflict) {
+        new import_obsidian.Setting(modal.contentEl).setName("\u7528\u5F52\u6863\u91CD\u5EFA\u6392\u5E8F\u6570\u636E").addButton(
+          (b) => b.setButtonText("\u91CD\u5EFA").onClick(() => {
+            new ConfirmActionModal(
+              this.app,
+              "\u91CD\u5EFA\u6392\u5E8F\u914D\u7F6E",
+              "\u8BF7\u786E\u8BA4\u4E91\u7AEF\u5DF2\u65E0\u6CD5\u6062\u590D\u539F\u914D\u7F6E\u3002\u6062\u590D\u6700\u8FD1\u7684\u6392\u5E8F\u3001\u8DEF\u5F84\u548C\u540E\u7EED\u64CD\u4F5C\uFF0C\u5176\u4ED6\u8BBE\u7F6E\u4F7F\u7528\u9ED8\u8BA4\u503C\uFF0C\u635F\u574F\u914D\u7F6E\u5C06\u5148\u5907\u4EFD\u3002",
+              "\u91CD\u5EFA",
+              (ok) => {
+                if (!ok) return;
+                modal.close();
+                void this.rebuildFromArchive(latest.id).then(() => new import_obsidian.Notice("\u5DF2\u4ECE\u5F52\u6863\u6062\u590D\u6392\u5E8F")).catch((e) => new import_obsidian.Notice(String(e)));
+              }
+            ).open();
+          })
+        );
+      }
+      const action = (title, description, kind, target = "") => {
+        new import_obsidian.Setting(modal.contentEl).setName(title).setDesc(description).addButton(
+          (b) => b.setButtonText(
+            { create: "\u521B\u5EFA", verify: "\u68C0\u67E5", collect: "\u6E05\u7406", retire: "\u79FB\u9664", restore: "\u6062\u590D" }[kind]
+          ).onClick(() => {
+            const run = () => {
+              modal.close();
+              void this.maintainHistory(kind, target).then((result) => {
+                new import_obsidian.Notice(result);
+                return this.openHistory();
+              }).catch((error) => new import_obsidian.Notice(String(error)));
+            };
+            if (kind === "verify" || kind === "create") run();
+            else
+              new ConfirmActionModal(this.app, title, description, "\u786E\u8BA4", (ok) => {
+                if (ok) run();
+              }).open();
+          })
+        );
+      };
+      action("\u68C0\u67E5\u6570\u636E\u5B8C\u6574\u6027", "\u91CD\u65B0\u8BFB\u53D6\u65E5\u5FD7\u548C\u5FEB\u7167\uFF0C\u68C0\u67E5\u7F16\u53F7\u3001\u8DEF\u5F84\u548C\u987A\u5E8F\u3002", "verify");
+      action("\u521B\u5EFA\u5F52\u6863\u5FEB\u7167", "\u4FDD\u5B58\u5F53\u524D\u987A\u5E8F\u3001\u8DEF\u5F84\u6620\u5C04\u548C\u589E\u91CF\u65E5\u5FD7\u6BB5\u3002", "create");
+      action("\u5B89\u5168\u6E05\u7406\u5386\u53F2", "\u4EC5\u6E05\u7406\u6240\u6709\u5DF2\u767B\u8BB0\u8BBE\u5907\u786E\u8BA4\u6EE1\u4E00\u5929\u7684\u5197\u4F59\u6587\u4EF6\uFF0C\u4FDD\u7559\u6700\u8FD1\u4E09\u4E2A\u6062\u590D\u70B9\u3002", "collect");
+      const pending = archive.pending(ops);
+      const bytes = new TextEncoder().encode(JSON.stringify(pending)).length;
+      modal.contentEl.createEl("p", {
+        text: "\u5F85\u5F52\u6863 " + pending.length + " \u6761 \xB7 \u7EA6 " + Math.ceil(bytes / 1024) + " KB \xB7 \u6062\u590D\u70B9 " + archive.packs.length + " \u4E2A \xB7 \u5220\u9664\u6807\u8BB0 " + Object.keys(this.data.tombstones || {}).length + " \u4E2A"
+      });
+      const peers = archive.known(ops);
+      peers.add(device);
+      for (const id of peers) {
+        const info = archive.devices.get(id);
+        const label = (id === device ? "\u672C\u673A " : "\u8BBE\u5907 ") + id.slice(-6);
+        const detail = info ? "\u6700\u8FD1\u767B\u8BB0\u6216\u786E\u8BA4 " + new Date(info.time).toLocaleString() + " \xB7 " + (((_e = info.pack) == null ? void 0 : _e.slice(0, 10)) || "\u6682\u65E0\u5FEB\u7167") : "\u7B49\u5F85\u786E\u8BA4";
+        modal.contentEl.createEl("p", { text: label + " \xB7 " + detail });
+        if (id !== device)
+          action(
+            "\u79FB\u9664\u8BBE\u5907 " + id.slice(-6),
+            "\u8BF7\u786E\u8BA4\u8BBE\u5907\u5DF2\u505C\u7528\u4E14\u6CA1\u6709\u5F85\u540C\u6B65\u6539\u52A8\u3002\u91CD\u65B0\u4E0A\u7EBF\u540E\u5C06\u4EE5\u65B0\u7F16\u53F7\u767B\u8BB0\u3002",
+            "retire",
+            id
+          );
+      }
+      for (const p of archive.packs)
+        action(
+          "\u5FEB\u7167 " + p.id.slice(0, 10) + " \xB7 " + new Date(p.time).toLocaleString(),
+          "\u8986\u76D6 " + p.state.appliedMoves.length + " \u6761\u64CD\u4F5C\u3002\u53EA\u6062\u590D\u4ECD\u5728\u539F\u76EE\u5F55\u4E2D\u7684\u9879\u76EE\u987A\u5E8F\uFF0C\u4FDD\u7559\u65B0\u589E\u9879\u76EE\u548C\u5B9E\u9645\u6587\u4EF6\u3002",
+          "restore",
+          p.id
+        );
+    }
+    const counts = /* @__PURE__ */ new Map();
+    for (const op of ops) counts.set(op.device, (counts.get(op.device) || 0) + 1);
+    for (const [id, count] of counts)
+      modal.contentEl.createEl("div", {
+        text: `${id === device ? "\u672C\u673A" : "\u8BBE\u5907"} ${id.slice(-6)} \xB7 ${count} \u6B21\u8C03\u6574`
+      });
+    const labels = /* @__PURE__ */ new Map([[ROOT_FOLDER_KEY, "\u6839\u76EE\u5F55"]]);
+    for (const file of this.app.vault.getAllLoadedFiles()) {
+      const guid = this.getItemGuidSync(file);
+      if (guid) labels.set(guid, file.path);
+    }
+    let index = ops.length;
+    const rows = modal.contentEl.createDiv();
+    const more = modal.contentEl.createEl("button", { text: "\u52A0\u8F7D\u66F4\u591A" });
+    const page = () => {
+      const end = Math.max(0, index - 30);
+      while (index > end) {
+        const op = ops[--index];
+        const offerResolution = (row2) => {
+          if (!this.journal.skipped.has(op.id)) return;
+          row2.addButton(
+            (b) => b.setButtonText("\u4FDD\u7559\u5F53\u524D\u7ED3\u679C").onClick(() => {
+              new ConfirmActionModal(
+                this.app,
+                "\u5FFD\u7565\u8FD9\u6761\u5F85\u5339\u914D\u8BB0\u5F55",
+                "\u8BF7\u5148\u786E\u8BA4\u5404\u8BBE\u5907\u5DF2\u540C\u6B65\u3002\u5373\u4F7F\u7F3A\u5931\u9879\u76EE\u7A0D\u540E\u5230\u8FBE\uFF0C\u8FD9\u6761\u64CD\u4F5C\u4E5F\u4F1A\u88AB\u8DF3\u8FC7\u3002\u6279\u91CF\u53D8\u5316\u4F1A\u6574\u6279\u8DF3\u8FC7\uFF0C\u539F\u59CB\u8BB0\u5F55\u4FDD\u7559\u5230\u5F52\u6863\u6E05\u7406\u3002",
+                "\u786E\u8BA4\u5FFD\u7565",
+                (ok) => {
+                  if (!ok) return;
+                  modal.close();
+                  void this.maintainHistory("resolve", op.id).then(() => this.openHistory()).catch((e) => new import_obsidian.Notice(String(e)));
+                }
+              ).open();
+            })
+          );
+        };
+        if (op.version === 2 && op.kind === "RESOLVE") {
+          new import_obsidian.Setting(rows).setName("\u4FDD\u7559\u5F53\u524D\u7ED3\u679C \xB7 " + op.ignored.slice(-8)).setDesc(new Date(op.time).toLocaleString());
+          continue;
+        }
+        if (op.version === 2) {
+          const names = { CREATE: "\u65B0\u5EFA", MOVE: "\u8DE8\u76EE\u5F55\u79FB\u52A8", RENAME: "\u91CD\u547D\u540D", DELETE: "\u5220\u9664", RESTORE: "\u6062\u590D" };
+          const title = op.kind === "REVERT" ? "\u6062\u590D\u5FEB\u7167\u987A\u5E8F" : op.changes.slice(0, 3).map((c) => names[c.kind] + " " + (c.path || c.oldPath || labels.get(c.guid) || c.guid)).join("\u3001") + (op.changes.length > 3 ? " \u7B49 " + op.changes.length + " \u9879" : "");
+          const line = new import_obsidian.Setting(rows).setName(title + (this.journal.skipped.has(op.id) ? "\uFF08\u5F85\u5904\u7406\uFF09" : "")).setDesc(new Date(op.time).toLocaleString() + " \xB7 " + op.device.slice(-6));
+          offerResolution(line);
+          continue;
+        }
+        const label = labels.get(op.source) || op.source;
+        const row = new import_obsidian.Setting(rows).setName(label).setDesc(
+          `${new Date(op.time).toLocaleString()} \xB7 ${op.device.slice(-6)} \xB7 ${labels.get(op.folder) || op.folder} \xB7 ${op.inverseOf ? "\u56DE\u9000" : "\u79FB\u52A8"}\u5230 ${labels.get(op.target) || op.target} ${op.before ? "\u4E4B\u524D" : "\u4E4B\u540E"}`
+        );
+        if (this.journal.skipped.has(op.id)) {
+          row.setName(label + "\uFF08\u5F85\u5339\u914D\uFF09");
+          offerResolution(row);
+        } else if (inverseAnchor(op, this.data.orderByFolder[op.folder] || [])) {
+          row.addButton(
+            (b) => b.setButtonText("\u6062\u590D\u6B64\u9879\u4F4D\u7F6E").onClick(() => {
+              new ConfirmActionModal(
+                this.app,
+                "\u6062\u590D\u5355\u9879\u4F4D\u7F6E",
+                `\u5C06\u300C${label}\u300D\u653E\u56DE\u6B64\u64CD\u4F5C\u524D\u7684\u76F8\u90BB\u4F4D\u7F6E\u3002\u4F1A\u8FFD\u52A0\u4E00\u6761\u5171\u4EAB\u8BB0\u5F55\uFF0C\u4FDD\u7559\u5176\u4ED6\u9879\u76EE\u7684\u76F8\u5BF9\u987A\u5E8F\u3002`,
+                "\u6062\u590D",
+                (ok) => {
+                  if (ok) {
+                    modal.close();
+                    void this.reverseMove(op);
+                  }
+                }
+              ).open();
+            })
+          );
+        }
+      }
+      more.hidden = !index;
+    };
+    more.onclick = page;
+    page();
+    modal.open();
+  }
+  async reverseMove(op) {
+    try {
+      await this.checkExternalOrderData();
+      if (!this.canMutateOrderData() || this.transferInProgress || this.identityMaintenanceInProgress) return;
+      const anchor = inverseAnchor(op, this.data.orderByFolder[op.folder] || []);
+      if (!anchor || this.journal.skipped.has(op.id)) throw new Error("\u539F\u76F8\u90BB\u9879\u76EE\u5DF2\u79FB\u52A8\u6216\u5220\u9664");
+      await this.commitMove(op.folder, op.source, anchor.target, anchor.before, op.id);
+    } catch (error) {
+      new import_obsidian.Notice(`\u65E0\u6CD5\u6062\u590D\u4F4D\u7F6E\uFF1A${String(error)}`);
+    }
   }
   // Keep device capabilities separate from preferences shared through data.json.
   get supportsTreeDrag() {
@@ -1218,14 +2395,72 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
   get supportsLocalCopy() {
     return import_obsidian.Platform.isDesktopApp && !import_obsidian.Platform.isMobile && typeof window.require === "function" && typeof this.app.vault.adapter.getBasePath === "function";
   }
+  // Optional capability probe. No dependency on FNS or a device name.
+  get fastNoteSync() {
+    var _a, _b, _c;
+    return (_c = (_b = (_a = this.app) == null ? void 0 : _a.plugins) == null ? void 0 : _b.plugins) == null ? void 0 : _c["fast-note-sync"];
+  }
+  get sharesOrder() {
+    var _a, _b, _c, _d, _e, _f;
+    const sync = this.fastNoteSync;
+    return ((_a = sync == null ? void 0 : sync.settings) == null ? void 0 : _a.syncEnabled) !== false && ((_b = sync == null ? void 0 : sync.settings) == null ? void 0 : _b.configSyncEnabled) !== false && !!(sync || ((_f = (_e = (_d = (_c = this.app) == null ? void 0 : _c.plugins) == null ? void 0 : _d.enabledPlugins) == null ? void 0 : _e.has) == null ? void 0 : _f.call(_e, "fast-note-sync")));
+  }
+  get syncBusy() {
+    const sync = this.fastNoteSync;
+    return this.sharesOrder && (!sync || !!sync.isSyncing || !!sync.isSyncRequesting);
+  }
+  incomingChange(file, oldPath) {
+    var _a, _b;
+    if (!this.sharesOrder) return false;
+    const sync = this.fastNoteSync;
+    const incoming = !sync || this.syncBusy || ((_a = sync.isIgnoredFile) == null ? void 0 : _a.call(sync, file.path)) || oldPath && ((_b = sync.isIgnoredFile) == null ? void 0 : _b.call(sync, oldPath)) || file instanceof import_obsidian.TFolder && Array.from(sync.ignoredFiles || []).some((path) => path.startsWith(file.path + "/"));
+    if (!incoming) return false;
+    this.guidByPath.clear();
+    this.scheduleInboundRefresh();
+    return true;
+  }
+  scheduleInboundRefresh() {
+    if (this.inboundTimer !== null) window.clearTimeout(this.inboundTimer);
+    this.inboundTimer = window.setTimeout(() => {
+      this.inboundTimer = null;
+      if (this.syncBusy) {
+        this.scheduleInboundRefresh();
+        return;
+      }
+      void this.checkExternalOrderData().then(() => this.refreshExplorer());
+    }, 1500);
+  }
   async onload() {
+    var _a;
     await this.loadInitialOrderData();
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
+    this.installPairedFolderNoteClickHandler();
+    this.addCommand({ id: "reload-synced-order-data", name: "\u68C0\u67E5\u540C\u6B65\u540E\u7684\u6392\u5E8F\u6570\u636E", callback: () => void this.checkExternalOrderData(true) });
+    this.addCommand({ id: "order-history", name: "\u591A\u8BBE\u5907\u6392\u5E8F\u4E0E\u5386\u53F2", callback: () => void this.openHistory() });
+    this.registerOrderWriters();
+    if (this.sharesOrder && ((_a = this.app.metadataCache) == null ? void 0 : _a.on)) {
+      this.registerEvent(this.app.metadataCache.on("resolved", () => this.refreshExplorer()));
+    }
+    this.addSettingTab(new YqOrderSettingTab(this.app, this));
+    this.registerInterval(window.setInterval(() => {
+      if (document.visibilityState !== "hidden") void this.checkExternalOrderData();
+    }, 5e3));
+    this.registerInterval(window.setInterval(() => {
+      if (document.visibilityState !== "hidden" && this.app.workspace.layoutReady && this.sharesOrder && !this.syncBusy && this.storageState === "ready" && !this.saveDirty && !this.maintaining) {
+        void this.maintainHistory("auto").catch((error) => {
+          if (this.maintenanceIssue !== String(error)) new import_obsidian.Notice("\u6392\u5E8F\u5F52\u6863\u6682\u505C\uFF0C" + String(error));
+          this.maintenanceIssue = String(error);
+        });
+      }
+    }, 6e4));
+    this.registerDomEvent(window, "focus", () => void this.checkExternalOrderData());
+    this.app.workspace.onLayoutReady(() => void this.boot());
+  }
+  registerOrderWriters() {
     this.registerEvent(this.app.vault.on("create", (file) => void this.handleCreate(file)));
     this.registerEvent(this.app.vault.on("delete", (file) => void this.handleDelete(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.handleRename(file, oldPath)));
-    this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, item) => this.addIdentityMenuItems(menu, item)));
-    this.installPairedFolderNoteClickHandler();
     this.addCommand({
       id: "restore-yuque-order-manifest",
       name: "\u6062\u590D\u539F\u8BED\u96C0\u76EE\u5F55\u987A\u5E8F",
@@ -1237,7 +2472,6 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       callback: () => void this.reconcileVault(true)
     });
     this.addCommand({ id: "initialize-local-order-data", name: "\u521D\u59CB\u5316\u672C\u5730\u76EE\u5F55\u987A\u5E8F", callback: () => void this.initializeLocalOrderData() });
-    this.addCommand({ id: "reload-synced-order-data", name: "\u68C0\u67E5\u540C\u6B65\u540E\u7684\u6392\u5E8F\u6570\u636E", callback: () => void this.checkExternalOrderData(true) });
     this.addCommand({ id: "recover-order-data-from-memory", name: "\u4ECE\u5F53\u524D\u5185\u5B58\u6062\u590D\u6392\u5E8F\u6570\u636E", callback: () => this.confirmMemoryRecovery() });
     if (this.supportsTreeDrag) {
       this.addCommand({
@@ -1279,35 +2513,33 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
         return true;
       }
     });
-    this.addSettingTab(new YqOrderSettingTab(this.app, this));
-    this.registerInterval(window.setInterval(() => {
-      if (document.visibilityState !== "hidden") void this.checkExternalOrderData();
-    }, 5e3));
-    this.registerDomEvent(window, "focus", () => void this.checkExternalOrderData());
-    this.app.workspace.onLayoutReady(() => void this.boot());
   }
   async boot() {
     if (this.storageState !== "ready") {
       new import_obsidian.Notice(this.storageState === "waiting" ? "\u5C1A\u65E0\u6392\u5E8F\u6570\u636E\uFF1A\u8BF7\u5148\u5B8C\u6210\u540C\u6B65\uFF0C\u6216\u624B\u52A8\u6267\u884C\u201C\u521D\u59CB\u5316\u672C\u5730\u76EE\u5F55\u987A\u5E8F\u201D" : "\u6392\u5E8F\u6570\u636E\u6682\u4E0D\u53EF\u7528\uFF1B\u5DF2\u6682\u505C\u5199\u5165\uFF0C\u8BF7\u68C0\u67E5\u6216\u6062\u590D data.json", 1e4);
       return;
     }
-    await this.reconcileVault(false);
-    if (this.data.settings.scanDuplicateGuidsOnStartup) await this.checkDuplicateGuids(false);
+    if (!this.sharesOrder && !this.usesJournal) {
+      await this.reconcileVault(false);
+      if (this.data.settings.scanDuplicateGuidsOnStartup) await this.checkDuplicateGuids(false);
+    }
     this.setupExplorer();
     this.refreshExplorer();
   }
   onunload() {
-    var _a, _b, _c;
+    var _a, _b, _c, _d;
     this.autoCopyCancelled = true;
+    (_a = this.conflictModal) == null ? void 0 : _a.close();
+    if (this.inboundTimer !== null) window.clearTimeout(this.inboundTimer);
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
-    if (this.saveDirty && this.storageState === "ready") void this.enqueueDirtySave();
+    if (!this.syncBusy && this.saveDirty && this.storageState === "ready") void this.enqueueDirtySave();
     if (this.explorerRefreshFrame !== null) window.cancelAnimationFrame(this.explorerRefreshFrame);
     if (this.domOrderFrame !== null) window.cancelAnimationFrame(this.domOrderFrame);
     if (this.folderNoteFrame !== null) window.cancelAnimationFrame(this.folderNoteFrame);
-    (_a = this.explorerObserver) == null ? void 0 : _a.disconnect();
-    (_b = this.explorerWaitObserver) == null ? void 0 : _b.disconnect();
+    (_b = this.explorerObserver) == null ? void 0 : _b.disconnect();
+    (_c = this.explorerWaitObserver) == null ? void 0 : _c.disconnect();
     this.clearDragState();
-    (_c = this.restoreExplorerPatch) == null ? void 0 : _c.call(this);
+    (_d = this.restoreExplorerPatch) == null ? void 0 : _d.call(this);
     this.restoreExplorerPatch = null;
     this.explorerPatchActive = false;
   }
@@ -1341,12 +2573,14 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     }
     let raw = null;
     try {
+      await this.scanJournal();
       raw = await this.readOrderDataRaw();
       if (raw === null) {
         this.storageState = "waiting";
         this.data = this.normalizeData(null);
       } else {
-        this.data = this.parseOrderData(raw);
+        this.data = this.journal.project(this.parseOrderData(raw));
+        this.journalRevision = this.journal.revision;
         this.hasTrustedMemoryData = true;
       }
       this.storageRaw = raw;
@@ -1354,6 +2588,7 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     } catch (error) {
       this.storageState = "blocked";
       this.rejectedStorageRaw = raw;
+      this.rejectedRevision = this.journal.revision;
       this.data = this.normalizeData(null);
       this.storageBaseline = this.cloneOrderData(this.data);
       console.error("[Yuque Sorting] Cannot load data.json; writes are paused.", error);
@@ -1363,6 +2598,10 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     return this.storageState;
   }
   canMutateOrderData() {
+    if (this.syncBusy) {
+      new import_obsidian.Notice("\u6B63\u5728\u540C\u6B65\uFF0C\u8BF7\u5728\u5B8C\u6210\u540E\u8C03\u6574\u6392\u5E8F");
+      return false;
+    }
     if (this.storageState === "ready") return true;
     new import_obsidian.Notice("\u6392\u5E8F\u6570\u636E\u5C1A\u672A\u5C31\u7EEA\uFF1B\u8BF7\u5148\u5B8C\u6210\u540C\u6B65\u6216\u5904\u7406\u51B2\u7A81", 1e4);
     return false;
@@ -1385,6 +2624,10 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     }
   }
   async initializeLocalOrderData() {
+    if (this.syncBusy) {
+      new import_obsidian.Notice("\u540C\u6B65\u671F\u95F4\u4E0D\u80FD\u521D\u59CB\u5316\u6392\u5E8F");
+      return;
+    }
     if (this.storageState === "blocked") {
       new import_obsidian.Notice("\u6392\u5E8F\u6570\u636E\u5904\u4E8E\u51B2\u7A81\u6216\u635F\u574F\u72B6\u6001\uFF1B\u8BF7\u5148\u6062\u590D\u6216\u9009\u62E9\u6570\u636E\u7248\u672C", 1e4);
       return;
@@ -1396,6 +2639,11 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     const raw = await this.readOrderDataRaw();
     if (raw !== null) {
       await this.acceptExternalOrderData(raw);
+      return;
+    }
+    await this.scanJournal();
+    if (this.journal.invalid || this.journal.history.length || this.journal.archive.packs.length) {
+      new import_obsidian.Notice("\u5DF2\u6709\u5171\u4EAB\u8BB0\u5F55\uFF0C\u8BF7\u7B49\u5F85\u540C\u6B65\u6216\u5728\u591A\u8BBE\u5907\u6392\u5E8F\u4E0E\u5386\u53F2\u4E2D\u4ECE\u5F52\u6863\u91CD\u5EFA");
       return;
     }
     this.storageState = "ready";
@@ -1412,19 +2660,32 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
   async checkExternalOrderData(interactive = false) {
     var _a, _b, _c, _d;
     if (!((_c = (_b = (_a = this.app) == null ? void 0 : _a.vault) == null ? void 0 : _b.adapter) == null ? void 0 : _c.exists) || !((_d = this.app.vault.adapter) == null ? void 0 : _d.read)) return;
+    if (this.syncBusy) {
+      if (this.inboundTimer === null) this.scheduleInboundRefresh();
+      if (interactive) new import_obsidian.Notice("\u540C\u6B65\u7ED3\u675F\u540E\u5C06\u81EA\u52A8\u68C0\u67E5\u6392\u5E8F\u6570\u636E");
+      return;
+    }
     if (this.storageCheckPromise) return this.storageCheckPromise;
+    if (this.structurePending && this.saveDirty && this.storageState === "ready" && !this.lastSaveError && !this.dropInProgress && !this.undoInProgress) {
+      try {
+        await this.flushSave();
+      } catch (e) {
+        return;
+      }
+    }
     this.storageCheckPromise = this.withStorageLock(async () => {
       var _a2;
       let raw;
       try {
+        await this.scanJournal();
         raw = await this.readOrderDataRaw();
       } catch (error) {
         this.storageState = "blocked";
         if (interactive) new import_obsidian.Notice(`\u65E0\u6CD5\u8BFB\u53D6\u6392\u5E8F\u6570\u636E\uFF1A${String(error)}`, 1e4);
         return;
       }
-      if (this.storageState === "blocked" && (raw === this.rejectedStorageRaw || raw === ((_a2 = this.storageConflict) == null ? void 0 : _a2.raw))) return;
-      if (raw === this.storageRaw) {
+      if (this.storageState === "blocked" && (raw === ((_a2 = this.storageConflict) == null ? void 0 : _a2.raw) || raw === this.rejectedStorageRaw && this.rejectedRevision === this.journal.revision)) return;
+      if (raw === this.storageRaw && this.journalRevision === this.journal.revision) {
         if (this.storageState === "blocked") await this.acceptExternalOrderData(raw);
         else if (interactive) new import_obsidian.Notice(raw === null ? "\u4ECD\u5728\u7B49\u5F85\u540C\u6B65\u7684\u6392\u5E8F\u6570\u636E" : "\u6392\u5E8F\u6570\u636E\u5DF2\u662F\u5F53\u524D\u7248\u672C");
         return;
@@ -1436,6 +2697,10 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       } catch (e) {
         return;
       }
+      if (this.syncBusy) {
+        this.scheduleInboundRefresh();
+        return;
+      }
       if (stable !== raw) return;
       await this.acceptExternalOrderData(stable);
     }).finally(() => {
@@ -1444,6 +2709,7 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     return this.storageCheckPromise;
   }
   async acceptExternalOrderData(raw) {
+    var _a;
     if (raw === null) {
       if (this.storageState === "waiting") return;
       this.storageState = "blocked";
@@ -1453,10 +2719,11 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     }
     let disk;
     try {
-      disk = this.parseOrderData(raw);
+      disk = this.journal.project(this.parseOrderData(raw));
     } catch (error) {
       this.storageState = "blocked";
       this.rejectedStorageRaw = raw;
+      this.rejectedRevision = this.journal.revision;
       new import_obsidian.Notice(`\u540C\u6B65\u7684\u6392\u5E8F\u6570\u636E\u65E0\u6548\uFF0C\u5DF2\u6682\u505C\u5199\u5165\uFF1A${String(error)}`, 12e3);
       return;
     }
@@ -1473,9 +2740,11 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       }
       next = merged.data;
     }
+    (_a = this.conflictModal) == null ? void 0 : _a.close();
     this.data = next;
     this.storageRaw = raw;
     this.storageBaseline = this.cloneOrderData(disk);
+    this.journalRevision = this.journal.revision;
     this.storageState = "ready";
     this.hasTrustedMemoryData = true;
     this.storageConflict = null;
@@ -1489,9 +2758,14 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     if (localChanged && JSON.stringify(next) !== JSON.stringify(disk)) this.queueSave(true);
   }
   showStorageConflict() {
+    var _a;
     const conflict = this.storageConflict;
     if (!conflict) return;
-    const modal = new import_obsidian.Modal(this.app);
+    (_a = this.conflictModal) == null ? void 0 : _a.close();
+    const modal = this.conflictModal = new import_obsidian.Modal(this.app);
+    modal.onClose = () => {
+      if (this.conflictModal === modal) this.conflictModal = null;
+    };
     modal.titleEl.setText("\u6392\u5E8F\u6570\u636E\u540C\u6B65\u51B2\u7A81");
     modal.contentEl.createEl("p", { text: "\u672C\u5730\u5C1A\u672A\u4FDD\u5B58\u7684\u6539\u52A8\u4E0E\u540C\u6B65\u540E\u7684 data.json \u4FEE\u6539\u4E86\u76F8\u540C\u9879\u76EE\u3002\u5DF2\u6682\u505C\u5199\u5165\uFF0C\u5173\u95ED\u7A97\u53E3\u7B49\u540C\u4E8E\u7A0D\u540E\u5904\u7406\u3002" });
     modal.contentEl.createEl("p", { text: conflict.conflicts.slice(0, 8).join("\u3001") + (conflict.conflicts.length > 8 ? "\u2026" : "") });
@@ -1541,6 +2815,7 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       }
       const nextRaw = JSON.stringify(this.data, null, 2);
       if (await this.readOrderDataRaw() !== raw) throw new Error("\u6062\u590D\u524D\u78C1\u76D8\u6570\u636E\u518D\u6B21\u53D8\u5316");
+      this.assertSyncIdle();
       await this.app.vault.adapter.write(this.orderDataPath(), nextRaw);
       this.storageRaw = nextRaw;
       this.storageBaseline = this.cloneOrderData(this.data);
@@ -1557,6 +2832,10 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     }
   }
   async resolveStorageConflict(choice) {
+    if (this.syncBusy) {
+      new import_obsidian.Notice("\u8BF7\u5728\u540C\u6B65\u5B8C\u6210\u540E\u5904\u7406\u51B2\u7A81");
+      return;
+    }
     const conflict = this.storageConflict;
     if (!conflict || await this.readOrderDataRaw() !== conflict.raw) {
       new import_obsidian.Notice("\u6392\u5E8F\u6570\u636E\u518D\u6B21\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5\u540E\u9009\u62E9", 1e4);
@@ -1571,7 +2850,13 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     }
     this.storageRaw = conflict.raw;
     this.storageBaseline = this.cloneOrderData(conflict.disk);
+    this.journalRevision = this.journal.revision;
     this.data = this.cloneOrderData(choice === "disk" ? conflict.disk : conflict.local);
+    if (choice === "disk") {
+      this.structurePending = false;
+      this.renames.length = 0;
+      this.lastSaveError = null;
+    }
     this.storageState = "ready";
     this.storageConflict = null;
     this.rejectedStorageRaw = null;
@@ -1607,11 +2892,15 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       supportedSettings.mergePairedFolderNotes = savedSettings.mergePairedFolderNotes;
     }
     const orderByFolder = (saved == null ? void 0 : saved.orderByFolder) && typeof saved.orderByFolder === "object" ? saved.orderByFolder : {};
-    Object.keys(orderByFolder).forEach((key2) => {
-      if (!Array.isArray(orderByFolder[key2])) orderByFolder[key2] = [];
+    Object.keys(orderByFolder).forEach((key3) => {
+      if (!Array.isArray(orderByFolder[key3])) orderByFolder[key3] = [];
     });
     return {
       version: 2,
+      tombstones: validateTombstones(saved == null ? void 0 : saved.tombstones),
+      generations: validateTombstones(saved == null ? void 0 : saved.generations),
+      appliedMoves: validateApplied(saved == null ? void 0 : saved.appliedMoves),
+      moveClock: saved == null ? void 0 : saved.moveClock,
       settings: { ...DEFAULT_SETTINGS, ...supportedSettings },
       orderByFolder,
       folderGuids: (saved == null ? void 0 : saved.folderGuids) && typeof saved.folderGuids === "object" ? saved.folderGuids : {},
@@ -1631,8 +2920,13 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => {
       this.saveTimer = null;
+      if (this.storageState !== "ready" || !this.saveDirty) return;
+      if (this.syncBusy) {
+        this.queueSave(true);
+        return;
+      }
       void this.enqueueDirtySave();
-    }, 250);
+    }, this.sharesOrder ? 1500 : 250);
   }
   enqueueDirtySave() {
     this.savePromise = this.savePromise.catch((error) => {
@@ -1645,6 +2939,7 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
           this.lastSaveError = null;
         } catch (error) {
           this.saveDirty = true;
+          if (this.syncBusy) this.queueSave(true);
           this.lastSaveError = error instanceof Error ? error : new Error(String(error));
           console.error("[Yuque Sorting] Failed to save plugin data.", error);
           new import_obsidian.Notice(`\u6392\u5E8F\u6570\u636E\u672A\u4FDD\u5B58\uFF1A${this.lastSaveError.message}`, 1e4);
@@ -1674,17 +2969,31 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
   async persistOrderData() {
     return this.withStorageLock(() => this.persistOrderDataLocked());
   }
+  assertSyncIdle() {
+    if (this.syncBusy) throw new Error("\u6B63\u5728\u540C\u6B65\uFF0C\u6392\u5E8F\u5199\u5165\u5DF2\u6682\u505C");
+  }
   async persistOrderDataLocked() {
+    this.assertSyncIdle();
     const adapter = this.app.vault.adapter;
     if (!(adapter == null ? void 0 : adapter.exists) || !(adapter == null ? void 0 : adapter.read) || !(adapter == null ? void 0 : adapter.write)) {
       await this.saveData(this.data);
       return;
     }
     if (this.storageState !== "ready") throw new Error("\u6392\u5E8F\u6570\u636E\u5C1A\u672A\u5C31\u7EEA\uFF0C\u5DF2\u6682\u505C\u5199\u5165");
+    await this.scanJournal();
+    if (this.journal.invalid) throw new Error("\u6392\u5E8F\u8BB0\u5F55\u4E0D\u5B8C\u6574\uFF0C\u6682\u4E0D\u5199\u5165\u5FEB\u7167");
     const current = await this.readOrderDataRaw();
-    if (current !== this.storageRaw) {
+    if (this.structurePending && this.usesJournal && current !== null && current === this.storageRaw && this.storageBaseline) {
+      await this.saveStructure(this.storageBaseline, current);
+      if (this.structurePending) return;
+    }
+    if (current !== this.storageRaw || this.journalRevision !== this.journal.revision) {
       await this.acceptExternalOrderData(current);
       if (this.storageState !== "ready") throw new Error("\u6392\u5E8F\u6570\u636E\u5DF2\u7531\u5916\u90E8\u66F4\u6539\uFF0C\u8BF7\u5148\u5904\u7406\u51B2\u7A81");
+    }
+    if (this.structurePending && this.usesJournal && current !== null && this.storageBaseline) {
+      await this.saveStructure(this.storageBaseline, current);
+      if (this.structurePending) return;
     }
     const base = this.storageBaseline;
     if (this.storageRaw !== null && base && JSON.stringify(this.data) === JSON.stringify(base)) return;
@@ -1694,6 +3003,7 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     if (expected !== null && adapter.process) {
       try {
         await adapter.process(path, (value) => {
+          this.assertSyncIdle();
           if (value !== expected) throw new Error("\u4FDD\u5B58\u65F6\u6392\u5E8F\u6570\u636E\u53C8\u88AB\u5916\u90E8\u66F4\u65B0");
           return nextRaw;
         });
@@ -1706,19 +3016,28 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
         void this.checkExternalOrderData();
         throw new Error("\u4FDD\u5B58\u524D\u6392\u5E8F\u6570\u636E\u53D1\u751F\u53D8\u5316");
       }
+      this.assertSyncIdle();
       await adapter.write(path, nextRaw);
     }
     this.storageRaw = nextRaw;
-    this.storageBaseline = this.cloneOrderData(this.data);
+    this.storageBaseline = JSON.parse(nextRaw);
   }
   async saveSettings() {
     if (this.autoCopyPreparing && this.transferInProgress) {
       new import_obsidian.Notice("\u81EA\u52A8\u590D\u5236\u671F\u95F4\u6682\u4E0D\u4FDD\u5B58\u8BBE\u7F6E\uFF0C\u8BF7\u5B8C\u6210\u540E\u518D\u4FEE\u6539");
       return;
     }
+    if (this.syncBusy) {
+      this.queueSave(true);
+      return;
+    }
     await this.forceSave();
   }
   async reconcileVault(forceRefresh, persist = true) {
+    if (this.syncBusy || !forceRefresh && (this.sharesOrder || this.usesJournal)) {
+      if (forceRefresh) new import_obsidian.Notice("\u540C\u6B65\u5B8C\u6210\u540E\u518D\u5237\u65B0\u76EE\u5F55\u987A\u5E8F");
+      return;
+    }
     if (this.storageState !== "ready") return;
     if (this.transferInProgress) return;
     const all = this.app.vault.getAllLoadedFiles();
@@ -1728,17 +3047,20 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     for (const file of files) await this.ensureFileGuid(file);
     for (const folder of folders) await this.ensureFolderGuid(folder);
     for (const folder of folders) this.reconcileFolder(folder);
-    if (persist) await this.forceSave();
+    if (persist) {
+      if (this.syncBusy) this.queueSave(true);
+      else await this.forceSave();
+    }
     if (forceRefresh) this.refreshExplorer();
   }
   reconcileFolder(folder) {
     const sortable = folder.children.filter((child) => child instanceof import_obsidian.TFile || child instanceof import_obsidian.TFolder);
     const childGuids = sortable.map((child) => this.getItemGuidSync(child)).filter((guid) => Boolean(guid));
     const uniqueChildGuids = [...new Set(childGuids)];
-    const key2 = this.folderKeySync(folder);
-    const previous = this.data.orderByFolder[key2] || [];
+    const key3 = this.folderKeySync(folder);
+    const previous = this.data.orderByFolder[key3] || [];
     const byName = sortable.slice().sort((a, b) => a.name.localeCompare(b.name, void 0, { numeric: true, sensitivity: "base" })).map((child) => this.getItemGuidSync(child)).filter((guid) => Boolean(guid));
-    this.data.orderByFolder[key2] = reconcileOrderNonDestructive(
+    this.data.orderByFolder[key3] = reconcileOrderNonDestructive(
       previous,
       uniqueChildGuids,
       byName,
@@ -1789,9 +3111,9 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     var _a;
     const match = String(text).match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
     if (!match) return null;
-    const keys = [GUID_FRONTMATTER_KEY, this.data.legacyGuidField].filter((key2) => Boolean(key2));
-    for (const key2 of keys) {
-      const escaped = key2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const keys = [GUID_FRONTMATTER_KEY, this.data.legacyGuidField].filter((key3) => Boolean(key3));
+    for (const key3 of keys) {
+      const escaped = key3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const field = match[1].match(new RegExp(`^\\s*${escaped}\\s*:\\s*(.*?)\\s*$`, "m"));
       const guid = normalizeGuid((_a = field == null ? void 0 : field[1]) == null ? void 0 : _a.replace(/^['\"]|['\"]$/g, ""));
       if (guid) return guid;
@@ -1799,17 +3121,17 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     return null;
   }
   async writeFileGuid(file, guid) {
-    const key2 = GUID_FRONTMATTER_KEY;
+    const key3 = GUID_FRONTMATTER_KEY;
     try {
       await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
-        if (!normalizeGuid(frontmatter[key2])) frontmatter[key2] = guid;
+        if (!normalizeGuid(frontmatter[key3])) frontmatter[key3] = guid;
       });
       return;
     } catch (e) {
       await this.app.vault.process(file, (text) => {
         if (this.readGuidFromText(text)) return text;
         return `---
-${key2}: ${guid}
+${key3}: ${guid}
 ---
 
 ${text}`;
@@ -1817,22 +3139,22 @@ ${text}`;
     }
   }
   async setFileGuid(file, guid) {
-    const key2 = GUID_FRONTMATTER_KEY;
+    const key3 = GUID_FRONTMATTER_KEY;
     try {
       await this.app.fileManager.processFrontMatter(file, (frontmatter) => {
-        frontmatter[key2] = guid;
+        frontmatter[key3] = guid;
       });
     } catch (e) {
       await this.app.vault.process(file, (text) => {
         const match = text.match(/^---\s*\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
         if (!match) return `---
-${key2}: ${guid}
+${key3}: ${guid}
 ---
 
 ${text}`;
-        const escaped = key2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const escaped = key3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const body = match[1];
-        const nextBody = new RegExp(`^\\s*${escaped}\\s*:.*$`, "m").test(body) ? body.replace(new RegExp(`^\\s*${escaped}\\s*:.*$`, "m"), `${key2}: ${guid}`) : `${key2}: ${guid}
+        const nextBody = new RegExp(`^\\s*${escaped}\\s*:.*$`, "m").test(body) ? body.replace(new RegExp(`^\\s*${escaped}\\s*:.*$`, "m"), `${key3}: ${guid}`) : `${key3}: ${guid}
 ${body}`;
         return text.replace(match[0], `---
 ${nextBody}
@@ -1886,8 +3208,8 @@ ${body}
   }
   sortFolderItems(folderPath, items) {
     const folder = !folderPath || folderPath === "/" ? this.app.vault.getRoot() : this.app.vault.getAbstractFileByPath(folderPath);
-    const key2 = folder instanceof import_obsidian.TFolder ? this.folderKeySync(folder) : ROOT_FOLDER_KEY;
-    const saved = this.data.orderByFolder[key2] || [];
+    const key3 = folder instanceof import_obsidian.TFolder ? this.folderKeySync(folder) : ROOT_FOLDER_KEY;
+    const saved = this.data.orderByFolder[key3] || [];
     const sortable = items.filter((item) => item instanceof import_obsidian.TFolder || item instanceof import_obsidian.TFile);
     return sortEntries(
       sortable,
@@ -1897,6 +3219,7 @@ ${body}
     );
   }
   async handleCreate(file) {
+    if (this.incomingChange(file)) return;
     if (this.storageState !== "ready") {
       if (this.app.workspace.layoutReady) this.deferredVaultEvents.push({ kind: "create", file });
       return;
@@ -1918,10 +3241,11 @@ ${body}
       const guid = await this.ensureFolderGuid(file);
       if (guid) this.addGuidToFolder(file.parent, guid);
     }
-    this.queueSave();
+    this.changedTree();
     this.refreshExplorer();
   }
   async handleDelete(file) {
+    if (this.incomingChange(file)) return;
     if (this.storageState !== "ready") {
       if (this.app.workspace.layoutReady) this.deferredVaultEvents.push({ kind: "delete", file });
       return;
@@ -1950,6 +3274,13 @@ ${body}
           delete this.data.folderGuids[path];
         }
       });
+      for (const [path, guid] of Object.entries(this.data.fileGuids)) {
+        if (path.startsWith(prefix)) {
+          deletedFolderGuids.add(guid);
+          delete this.data.fileGuids[path];
+          this.guidByPath.delete(path);
+        }
+      }
       const collectDescendantGuids = (item) => {
         if (item instanceof import_obsidian.TFile) {
           const guid = this.getItemGuidSync(item);
@@ -1963,11 +3294,12 @@ ${body}
       file.children.forEach(collectDescendantGuids);
       purgeFolderGuidsFromOrders(this.data.orderByFolder, deletedFolderGuids);
     }
-    this.queueSave();
+    this.changedTree();
     this.refreshExplorer();
   }
   async handleRename(file, oldPath) {
     var _a;
+    if (this.incomingChange(file, oldPath)) return;
     if (this.storageState !== "ready") {
       if (this.app.workspace.layoutReady) this.deferredVaultEvents.push({ kind: "rename", file, oldPath });
       return;
@@ -2017,7 +3349,7 @@ ${file.path}`;
         this.guidByPath.set(to, guid);
       });
       const newParent = ((_a = file.parent) == null ? void 0 : _a.path) || "";
-      if (movedGuid && oldParent !== newParent) {
+      if (movedGuid && oldParent !== (newParent === "/" ? "" : newParent)) {
         if (file.parent) await this.ensureFolderGuid(file.parent);
         const undoPosition = this.pendingUndoPositions.get(movedGuid);
         const pending = this.pendingDropPlacements.get(movedGuid);
@@ -2047,7 +3379,7 @@ ${file.path}`;
         }
         const oldParent = parentPath(oldPath);
         const newParent = ((_b = file.parent) == null ? void 0 : _b.path) || "";
-        if (oldParent !== newParent) {
+        if (oldParent !== (newParent === "/" ? "" : newParent)) {
           if (file.parent) await this.ensureFolderGuid(file.parent);
           const undoPosition = this.pendingUndoPositions.get(guid);
           const pending = this.pendingDropPlacements.get(guid);
@@ -2064,18 +3396,19 @@ ${file.path}`;
         }
       }
     }
-    this.queueSave();
+    const renamedGuid = file instanceof import_obsidian.TFile ? this.guidByPath.get(file.path) : this.data.folderGuids[file.path];
+    this.changedTree(renamedGuid ? { guid: renamedGuid, oldPath, path: file.path } : void 0);
     this.refreshExplorer();
   }
   addGuidToFolder(folder, guid) {
-    const key2 = this.folderKeySync(folder);
-    const order = this.data.orderByFolder[key2] || [];
-    this.data.orderByFolder[key2] = insertGuid(order, guid, this.data.settings.newItemPlacement);
+    const key3 = this.folderKeySync(folder);
+    const order = this.data.orderByFolder[key3] || [];
+    this.data.orderByFolder[key3] = insertGuid(order, guid, this.data.settings.newItemPlacement);
   }
   placeGuidRelative(folder, guid, targetGuid, before) {
-    const key2 = this.folderKeySync(folder);
-    relocateGuid(this.data.orderByFolder, key2, guid, this.data.settings.newItemPlacement);
-    this.data.orderByFolder[key2] = moveGuid(this.data.orderByFolder[key2], guid, targetGuid, before);
+    const key3 = this.folderKeySync(folder);
+    relocateGuid(this.data.orderByFolder, key3, guid, this.data.settings.newItemPlacement);
+    this.data.orderByFolder[key3] = moveGuid(this.data.orderByFolder[key3], guid, targetGuid, before);
   }
   captureItemPosition(item, guid) {
     var _a, _b;
@@ -2148,11 +3481,11 @@ ${file.path}`;
     return this.manageableItems().filter((item) => {
       const guid = this.getItemGuidSync(item);
       if (!guid) return false;
-      const key2 = this.folderKeySync(item.parent);
-      let indexed = membership.get(key2);
+      const key3 = this.folderKeySync(item.parent);
+      let indexed = membership.get(key3);
       if (!indexed) {
-        indexed = new Set(this.data.orderByFolder[key2] || []);
-        membership.set(key2, indexed);
+        indexed = new Set(this.data.orderByFolder[key3] || []);
+        membership.set(key3, indexed);
       }
       return !indexed.has(guid);
     });
@@ -2417,9 +3750,9 @@ ${file.path}`;
           const parent = path.split("/").slice(0, -1).join("/");
           const parentGuid = missingGuids.get(parent);
           const folder = parentGuid ? null : this.transferFolder(parent);
-          const key2 = parentGuid || this.folderKeySync(folder);
+          const key3 = parentGuid || this.folderKeySync(folder);
           const before = folder ? this.sortFolderItems(folder.path, folder.children).map((item) => oldGuids.get(item.path)) : [];
-          stagedData.orderByFolder[key2] = this.data.settings.newItemPlacement === "top" ? [guid, ...before] : [...before, guid];
+          stagedData.orderByFolder[key3] = this.data.settings.newItemPlacement === "top" ? [guid, ...before] : [...before, guid];
         }
         const outsideGuids = /* @__PURE__ */ new Set();
         for (const [path, guid] of oldGuids) if (!inReplacement(path)) outsideGuids.add(guid);
@@ -2533,10 +3866,41 @@ ${file.path}`;
       void this.applyIdentitySelection(paths, mode);
     }).open();
   }
+  async moveOneStep(item, direction) {
+    await this.checkExternalOrderData();
+    if (!this.canMutateOrderData() || this.transferInProgress || this.identityMaintenanceInProgress) return;
+    const parent = item.parent;
+    if (!parent || this.app.vault.getAbstractFileByPath(item.path) !== item) return;
+    const siblings = this.sortFolderItems(parent.path, parent.children);
+    const index = siblings.indexOf(item);
+    const neighbor = siblings[index + direction];
+    if (index < 0 || !neighbor) {
+      new import_obsidian.Notice(direction < 0 ? "\u5DF2\u7ECF\u662F\u7B2C\u4E00\u9879" : "\u5DF2\u7ECF\u662F\u6700\u540E\u4E00\u9879");
+      return;
+    }
+    const source = this.getItemGuidSync(item);
+    const target = this.getItemGuidSync(neighbor);
+    const key3 = this.folderKeySync(parent);
+    const order = this.data.orderByFolder[key3] || [];
+    if (!source || !target || source === target || !order.includes(source) || !order.includes(target) || key3 === ROOT_FOLDER_KEY && parent.path && parent.path !== "/") {
+      new import_obsidian.Notice("\u9879\u76EE\u5C1A\u672A\u7EB3\u5165\u6392\u5E8F\uFF0C\u8BF7\u7B49\u540C\u6B65\u5B8C\u6210\u540E\u5237\u65B0\u8BED\u96C0\u5F0F\u6587\u4EF6\u987A\u5E8F");
+      return;
+    }
+    try {
+      await this.commitMove(key3, source, target, direction < 0);
+    } catch (error) {
+      new import_obsidian.Notice(`\u8C03\u5E8F\u5931\u8D25\uFF1A${String(error)}`);
+    }
+  }
   addIdentityMenuItems(menu, item) {
     if (this.storageState !== "ready") return;
     if (!(item instanceof import_obsidian.TFile || item instanceof import_obsidian.TFolder) || !item.path) return;
     const guid = this.getItemGuidSync(item);
+    if (item.parent) {
+      for (const direction of [-1, 1]) {
+        menu.addItem((entry) => entry.setTitle(direction < 0 ? "\u4E0A\u79FB\u4E00\u4F4D" : "\u4E0B\u79FB\u4E00\u4F4D").setIcon(direction < 0 ? "arrow-up" : "arrow-down").onClick(() => this.moveOneStep(item, direction)));
+      }
+    }
     menu.addItem((entry) => entry.setTitle(guid ? "\u91CD\u65B0\u751F\u6210 GUID \u5E76\u7EB3\u5165\u7BA1\u7406" : "\u751F\u6210 GUID \u5E76\u7EB3\u5165\u7BA1\u7406").setIcon(guid ? "refresh-cw" : "fingerprint").onClick(() => void this.applyIdentitySelection([item.path], guid ? "regenerate" : "missing")));
     const pair = this.resolvePairedFolderNote(item);
     if (!pair) return;
@@ -2555,22 +3919,22 @@ ${file.path}`;
       note = item;
     }
     if (!folder || !note) return null;
-    const token = pairedFolderNoteToken({
+    const token2 = pairedFolderNoteToken({
       folderName: folder.name,
       fileBasename: note.basename,
       folderGuid: this.getItemGuidSync(folder),
       fileGuid: this.getItemGuidSync(note),
       directChild: note.parent === folder
     });
-    return token ? { folder, note, token } : null;
+    return token2 ? { folder, note, token: token2 } : null;
   }
   isMergedPair(pair) {
     return mergeChoice(this.data.settings.mergePairedFolderNotes, this.data.folderNoteMergeOverrides, pair.token);
   }
-  async setPairMergeOverride(token, merged) {
+  async setPairMergeOverride(token2, merged) {
     await this.checkExternalOrderData();
     if (!this.canMutateOrderData()) return;
-    this.data.folderNoteMergeOverrides[token] = merged;
+    this.data.folderNoteMergeOverrides[token2] = merged;
     await this.forceSave();
     this.scheduleFolderNoteRender();
   }
@@ -2640,7 +4004,7 @@ ${file.path}`;
     const mutations = [];
     const previousOrders = orderSnapshot ? {} : null;
     if (previousOrders) {
-      for (const [key2, order] of Object.entries(this.data.orderByFolder)) previousOrders[key2] = [...order];
+      for (const [key3, order] of Object.entries(this.data.orderByFolder)) previousOrders[key3] = [...order];
     }
     try {
       for (const item of items) {
@@ -3148,9 +4512,9 @@ ${file.path}`;
             const item = this.app.vault.getAbstractFileByPath(path);
             return item ? this.getItemGuidSync(item) : null;
           }).filter((guid) => typeof guid === "string");
-          const key2 = this.folderKeySync(folder);
+          const key3 = this.folderKeySync(folder);
           const wantedSet = new Set(wanted);
-          this.data.orderByFolder[key2] = [...wanted, ...(this.data.orderByFolder[key2] || []).filter((guid) => !wantedSet.has(guid))];
+          this.data.orderByFolder[key3] = [...wanted, ...(this.data.orderByFolder[key3] || []).filter((guid) => !wantedSet.has(guid))];
         }
         if (!this.data.consumedManifestIds.includes(raw.exportId)) this.data.consumedManifestIds.push(raw.exportId);
       }
@@ -3302,10 +4666,10 @@ ${file.path}`;
       });
       collectGuids(raw.tree);
       const desired = /* @__PURE__ */ new Map();
-      const append = (key2, guid) => {
-        const list = desired.get(key2) || [];
+      const append = (key3, guid) => {
+        const list = desired.get(key3) || [];
         if (!list.includes(guid)) list.push(guid);
-        desired.set(key2, list);
+        desired.set(key3, list);
       };
       const visit = (nodes, fallbackFolder) => {
         nodes.forEach((node) => {
@@ -3323,8 +4687,8 @@ ${file.path}`;
               this.data.folderGuids[folder.path] = guid;
               folderByGuid.set(guid, folder);
               const parentFolder2 = folder.parent || fallbackFolder;
-              const key3 = this.folderKeySync(parentFolder2);
-              append(key3, guid);
+              const key4 = this.folderKeySync(parentFolder2);
+              append(key4, guid);
               if (Array.isArray(node.children) && node.children.length) visit(node.children, folder);
               return;
             }
@@ -3333,21 +4697,21 @@ ${file.path}`;
           }
           const logicalItem = folderByGuid.get(guid) || (item instanceof import_obsidian.TFile ? this.findFolderForNote(item) : null) || item;
           const parentFolder = logicalItem.parent || fallbackFolder;
-          const key2 = this.folderKeySync(parentFolder);
-          append(key2, guid);
+          const key3 = this.folderKeySync(parentFolder);
+          append(key3, guid);
           const childFolder = logicalItem instanceof import_obsidian.TFolder ? logicalItem : parentFolder;
           if (Array.isArray(node.children) && node.children.length) visit(node.children, childFolder);
         });
       };
       visit(raw.tree, manifestFile.parent);
       const manifestGuidSet = new Set(manifestGuids);
-      Object.keys(this.data.orderByFolder).forEach((key2) => {
-        this.data.orderByFolder[key2] = (this.data.orderByFolder[key2] || []).filter((guid) => !manifestGuidSet.has(guid));
+      Object.keys(this.data.orderByFolder).forEach((key3) => {
+        this.data.orderByFolder[key3] = (this.data.orderByFolder[key3] || []).filter((guid) => !manifestGuidSet.has(guid));
       });
-      desired.forEach((wanted, key2) => {
-        const old = this.data.orderByFolder[key2] || [];
+      desired.forEach((wanted, key3) => {
+        const old = this.data.orderByFolder[key3] || [];
         const next = [...wanted, ...old];
-        this.data.orderByFolder[key2] = next;
+        this.data.orderByFolder[key3] = next;
         if (next.length !== old.length || next.some((guid, index) => guid !== old[index])) {
           seeded += 1;
         }
@@ -3707,6 +5071,16 @@ ${file.path}`;
     const currentPosition = this.captureItemPosition(source, record.sourceGuid);
     let sourceRestored = false;
     try {
+      if (this.usesJournal && record.sourceMovedPath === record.sourceOriginalPath && !record.createdFolderPath) {
+        const pos = record.sourcePosition;
+        const items = this.data.orderByFolder[pos.folderKey] || [];
+        const after = pos.previousGuid && items.includes(pos.previousGuid);
+        const anchor = after ? pos.previousGuid : pos.nextGuid;
+        if (!anchor || !items.includes(anchor)) throw new Error("\u76F8\u90BB\u9879\u76EE\u5DF2\u79FB\u52A8\u6216\u5220\u9664");
+        await this.commitMove(pos.folderKey, record.sourceGuid, anchor, !after);
+        new import_obsidian.Notice("\u5DF2\u64A4\u9500\u4E0A\u4E00\u6B21\u8BED\u96C0\u62D6\u62FD");
+        return;
+      }
       if (record.sourceMovedPath !== record.sourceOriginalPath) {
         this.pendingUndoPositions.set(record.sourceGuid, record.sourcePosition);
         await this.renameTracked(source, record.sourceOriginalPath);
@@ -3760,10 +5134,7 @@ ${file.path}`;
     this.dropInProgress = true;
     try {
       if ((_b = (_a = this.app) == null ? void 0 : _a.vault) == null ? void 0 : _b.adapter) await this.checkExternalOrderData();
-      if (this.storageState !== "ready") {
-        new import_obsidian.Notice("\u6392\u5E8F\u6570\u636E\u6B63\u5728\u7B49\u5F85\u540C\u6B65\u6216\u5904\u7406\u51B2\u7A81\uFF0C\u6682\u4E0D\u80FD\u62D6\u62FD\u6392\u5E8F", 1e4);
-        return;
-      }
+      if (!this.canMutateOrderData()) return;
       await this.executeDrop(sourcePath, targetPath, position);
     } finally {
       this.dropInProgress = false;
@@ -3879,7 +5250,7 @@ ${file.path}`;
     const targetGuid = this.getItemGuidSync(target);
     if (!sourceGuid || !targetGuid || !source.parent || !target.parent) return;
     if (source.parent.path !== target.parent.path) {
-      const destination = target.parent.path ? `${target.parent.path}/${basename(source.path)}` : basename(source.path);
+      const destination = target.parent.path && target.parent.path !== "/" ? `${target.parent.path}/${basename(source.path)}` : basename(source.path);
       const blocked = moveBlockReason(
         source.path,
         source instanceof import_obsidian.TFolder,
@@ -3924,13 +5295,22 @@ ${file.path}`;
       });
       return;
     }
-    const key2 = this.folderKeySync(source.parent);
+    const key3 = this.folderKeySync(source.parent);
     const fallbackOrder = source.parent.children.filter((child) => child instanceof import_obsidian.TFolder || child instanceof import_obsidian.TFile).map((child) => this.getItemGuidSync(child)).filter((guid) => Boolean(guid));
-    const currentOrder = ((_a = this.data.orderByFolder[key2]) == null ? void 0 : _a.length) ? this.data.orderByFolder[key2] : fallbackOrder;
-    this.data.orderByFolder[key2] = moveGuid(currentOrder, sourceGuid, targetGuid, position === "before");
-    this.queueSave(true);
-    await this.flushSave();
-    this.refreshExplorer();
+    const currentOrder = ((_a = this.data.orderByFolder[key3]) == null ? void 0 : _a.length) ? this.data.orderByFolder[key3] : fallbackOrder;
+    if (this.usesJournal) {
+      try {
+        await this.commitMove(key3, sourceGuid, targetGuid, position === "before");
+      } catch (error) {
+        new import_obsidian.Notice(`\u8C03\u5E8F\u5931\u8D25\uFF1A${String(error)}`);
+        return;
+      }
+    } else {
+      this.data.orderByFolder[key3] = moveGuid(currentOrder, sourceGuid, targetGuid, position === "before");
+      this.queueSave(true);
+      await this.flushSave();
+      this.refreshExplorer();
+    }
     this.rememberDragUndo({
       sourceGuid,
       sourceOriginalPath,
@@ -4027,6 +5407,9 @@ var YqOrderSettingTab = class extends import_obsidian.PluginSettingTab {
       new import_obsidian.Setting(containerEl).setName(text).setHeading();
     };
     const storageStatus = this.plugin.getOrderDataStatus();
+    if (this.plugin.sharesOrder) {
+      new import_obsidian.Setting(containerEl).setName("\u591A\u8BBE\u5907\u5171\u4EAB\u6392\u5E8F").setDesc("\u540C\u76EE\u5F55\u8C03\u6574\u6309\u64CD\u4F5C\u540C\u6B65\u3002\u67E5\u770B\u5404\u8BBE\u5907\u8BB0\u5F55\u3001\u6062\u590D\u5355\u9879\u4F4D\u7F6E\u6216\u4FDD\u5B58\u5FEB\u7167\u3002").addButton((button) => button.setButtonText("\u6392\u5E8F\u5386\u53F2").onClick(() => void this.plugin.openHistory()));
+    }
     if (storageStatus !== "ready") {
       section("\u540C\u6B65\u6570\u636E\u72B6\u6001");
       new import_obsidian.Setting(containerEl).setName(storageStatus === "waiting" ? "\u7B49\u5F85\u6392\u5E8F\u6570\u636E" : "\u6392\u5E8F\u6570\u636E\u5DF2\u6682\u505C\u5199\u5165").setDesc(storageStatus === "waiting" ? "\u5148\u5B8C\u6210\u4E91\u7AEF\u540C\u6B65\uFF1B\u5982\u679C\u8FD9\u662F\u5168\u65B0\u5E93\u4E14\u4E91\u7AEF\u6CA1\u6709\u6392\u5E8F\u6570\u636E\uFF0C\u518D\u624B\u52A8\u521D\u59CB\u5316\u3002" : "\u78C1\u76D8\u6570\u636E\u7F3A\u5931\u3001\u635F\u574F\u6216\u4E0E\u672C\u5730\u6539\u52A8\u51B2\u7A81\u3002\u5904\u7406\u524D\u4E0D\u4F1A\u7528\u5185\u5B58\u6570\u636E\u8986\u76D6\u78C1\u76D8\u3002").addButton((button) => button.setButtonText("\u68C0\u67E5\u540C\u6B65\u6570\u636E").onClick(() => void this.plugin.checkExternalOrderData(true).then(() => this.display()))).addButton((button) => button.setButtonText(storageStatus === "waiting" ? "\u521D\u59CB\u5316\u672C\u5730\u987A\u5E8F" : "\u5904\u7406\u51B2\u7A81\u6216\u6062\u590D").onClick(() => {

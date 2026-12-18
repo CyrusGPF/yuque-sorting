@@ -11,9 +11,17 @@ yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https:/
 
 完整中文操作手册请参阅：[YuqueOut 与 Yuque Sorting 使用说明](./使用说明.md)。
 
+## 0.4.0 多设备增量排序
+
+启用 Fast Note Sync 配置同步后，同级调序、跨目录移动、新建、重命名、删除和恢复的排序变化会写入独立的 `yqs-move-*.json`。各设备按统一规则合并记录。请保留并同步插件目录中的 **data.json 和所有 yqs-*.json 文件**。在命令面板打开「多设备排序与历史」可检查设备确认、查看记录、恢复位置、归档和安全清理。
+
+升级前先备份整个插件目录，并让每台设备使用同一版本。0.3.x 不读取操作文件。文件内容和实际路径由同步服务传输。排序插件单独合并目录关系和落点。详见[使用说明](使用说明.md)与[协议设计](多设备排序设计.md)。
+
 ## 手机端（Android / iOS）
 
-0.3.13 起允许在手机端加载。请同步插件的 `data.json` 以沿用电脑端排序。手机端保留目录排序、文件增删改名与移动后的顺序维护、文件夹笔记和手动清单恢复。文件树拖拽、拖拽撤销和跨库自动复制仅在支持的桌面端提供。详见使用说明。
+0.3.14 起，每台电脑和手机都可通过文件或文件夹菜单的“上移一位”“下移一位”调整共享顺序。手机长按项目打开菜单。拖拽、拖拽撤销和跨库自动复制仍仅限支持的桌面端。
+
+启用 Fast Note Sync 及配置同步时，请确保每台设备都加载新版插件并同步本插件的 data.json。启动及接收同步时读取已有顺序，避免用下载中的目录重建共享排序。详见使用说明。
 
 ## Workflow
 
@@ -69,4 +77,4 @@ npm run pack
 
 The build emits `main.js` beside `manifest.json` and `styles.css`, copies all three plugin artifacts into `dist/`, and deploys only those files to the configured test vault. Set `YUQUE_ORDER_TEST_PLUGIN_DIR` to override the default test-vault plugin directory. `data.json` and `guid-backups` are never copied or removed.
 
-To update a manually loaded plugin, take the whole `dist/` folder and copy its three files into `.obsidian/plugins/yuque-sorting/`. Never overwrite `data.json` there — it holds the order data and identities for that specific vault.
+To update a manually loaded plugin, take the whole `dist/` folder and copy its three files into `.obsidian/plugins/yuque-sorting/`. Preserve the vault-specific `data.json` and all `yqs-move-*.json` files. The latest order is projected from both.
