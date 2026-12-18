@@ -3,6 +3,7 @@ import {
   Menu,
   Modal,
   Notice,
+  Platform,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -383,13 +384,22 @@ export default class YqOrderDragPlugin extends Plugin {
   private dropInProgress = false;
   private handledRenames = new WeakMap<TAbstractFile, { key: string; done: Promise<void> }>();
 
+  // Keep device capabilities separate from preferences shared through data.json.
+  get supportsTreeDrag(): boolean {
+    return Platform.isDesktopApp && !Platform.isMobile;
+  }
+
+  get supportsLocalCopy(): boolean {
+    return Platform.isDesktopApp && !Platform.isMobile && typeof (window as any).require === "function"
+      && typeof (this.app.vault.adapter as any).getBasePath === "function";
+  }
+
   async onload(): Promise<void> {
     await this.loadInitialOrderData();
 
     this.registerEvent(this.app.vault.on("create", (file) => void this.handleCreate(file)));
     this.registerEvent(this.app.vault.on("delete", (file) => void this.handleDelete(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.handleRename(file, oldPath)));
-    this.registerEvent(this.app.vault.on("modify", file => { if (this.ownsAutoCopyPath(file.path)) this.autoCopyLastEvent = Date.now(); }));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, item) => this.addIdentityMenuItems(menu, item)));
     this.installPairedFolderNoteClickHandler();
@@ -407,24 +417,29 @@ export default class YqOrderDragPlugin extends Plugin {
     this.addCommand({ id: "initialize-local-order-data", name: "初始化本地目录顺序", callback: () => void this.initializeLocalOrderData() });
     this.addCommand({ id: "reload-synced-order-data", name: "检查同步后的排序数据", callback: () => void this.checkExternalOrderData(true) });
     this.addCommand({ id: "recover-order-data-from-memory", name: "从当前内存恢复排序数据", callback: () => this.confirmMemoryRecovery() });
-    this.addCommand({
-      id: "undo-last-yuque-drag",
-      name: "撤销上一次语雀拖拽",
-      checkCallback: (checking) => {
-        if (!this.lastDragUndo || this.undoInProgress || this.identityMaintenanceInProgress) return false;
-        if (!checking) void this.undoLastDrag();
-        return true;
-      },
-    });
+    if (this.supportsTreeDrag) {
+      this.addCommand({
+        id: "undo-last-yuque-drag",
+        name: "撤销上一次语雀拖拽",
+        checkCallback: (checking) => {
+          if (!this.lastDragUndo || this.undoInProgress || this.identityMaintenanceInProgress) return false;
+          if (!checking) void this.undoLastDrag();
+          return true;
+        },
+      });
+    }
     this.addCommand({ id: "check-duplicate-guids", name: "检测并修复重复 GUID", callback: () => void this.checkDuplicateGuids(true) });
     this.addCommand({ id: "audit-unmanaged-items", name: "检测并纳入未管理项目", callback: () => void this.auditAndOfferManagement() });
-    this.addCommand({ id: "cross-vault-transfer", name: "跨Vault合并（自动复制）", callback: () => this.openLocalCopy() });
-    this.addCommand({ id: "copy-from-local-vault", name: "从本机 Vault／目录自动复制", callback: () => this.openLocalCopy() });
-    this.addCommand({ id: "cancel-local-vault-copy", name: "取消正在进行的自动复制", checkCallback: checking => {
-      if (!this.autoCopyPreparing) return false;
-      if (!checking) { this.autoCopyCancelled = true; new Notice("将在当前文件复制完成后停止；如已替换，会尝试回滚"); }
-      return true;
-    } });
+    if (this.supportsLocalCopy) {
+      this.registerEvent(this.app.vault.on("modify", file => { if (this.ownsAutoCopyPath(file.path)) this.autoCopyLastEvent = Date.now(); }));
+      this.addCommand({ id: "cross-vault-transfer", name: "跨Vault合并（自动复制）", callback: () => this.openLocalCopy() });
+      this.addCommand({ id: "copy-from-local-vault", name: "从本机 Vault／目录自动复制", callback: () => this.openLocalCopy() });
+      this.addCommand({ id: "cancel-local-vault-copy", name: "取消正在进行的自动复制", checkCallback: checking => {
+        if (!this.autoCopyPreparing) return false;
+        if (!checking) { this.autoCopyCancelled = true; new Notice("将在当前文件复制完成后停止；如已替换，会尝试回滚"); }
+        return true;
+      } });
+    }
     this.addCommand({ id: "manage-selected-items", name: "选择项目并生成或重新生成 GUID", callback: () => this.openIdentitySelection() });
     this.addCommand({ id: "replace-all-guids", name: "为整个库更换 GUID", callback: () => void this.replaceAllGuids(this.data.settings.guidBits, true) });
     this.addCommand({
@@ -1422,6 +1437,7 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   openLocalCopy(): void {
+    if (!this.supportsLocalCopy) return;
     if (!this.canMutateOrderData()) return;
     if (this.identityMaintenanceInProgress || this.autoCopyPreparing) { new Notice("已有维护或复制任务正在进行"); return; }
     const modal = new Modal(this.app); modal.setTitle("跨Vault合并（自动复制）");
@@ -1454,6 +1470,7 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   private async copyLocalDirectory(sourceInput: string, destination: string): Promise<void> {
+    if (!this.supportsLocalCopy) return;
     await this.checkExternalOrderData();
     if (!this.canMutateOrderData()) return;
     if (this.identityMaintenanceInProgress || this.autoCopyPreparing || !this.app.workspace.layoutReady) return;
@@ -2625,11 +2642,10 @@ export default class YqOrderDragPlugin extends Plugin {
     const explorerChanged = this.explorerView !== view || this.explorerContainer !== container;
     this.explorerView = view;
     this.patchFileExplorer();
-    if (!this.explorerSetup) {
+    this.observeExplorerContainer(container);
+    if (this.supportsTreeDrag && !this.explorerSetup) {
       this.explorerSetup = true;
       this.installDragHandlers();
-    } else {
-      this.observeExplorerContainer(container);
     }
     if (explorerChanged) this.refreshExplorer();
   }
@@ -2733,8 +2749,6 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   private installDragHandlers(): void {
-    const explorerContainer = this.getExplorerContainer() || undefined;
-    if (explorerContainer) this.observeExplorerContainer(explorerContainer);
     this.registerDomEvent(document, "dragstart", (event) => {
       if (!this.data.settings.enableDrag) return;
       const item = this.explorerItem(event.target);
@@ -2801,9 +2815,9 @@ export default class YqOrderDragPlugin extends Plugin {
       root.querySelectorAll<HTMLElement>(".nav-file, .nav-folder")
         .forEach((element) => element.setAttribute("draggable", "true"));
     };
-    markDraggable(container);
+    if (this.supportsTreeDrag) markDraggable(container);
     this.explorerObserver = new MutationObserver((records) => {
-      records.forEach((record) => record.addedNodes.forEach((node) => {
+      if (this.supportsTreeDrag) records.forEach((record) => record.addedNodes.forEach((node) => {
         if (node instanceof HTMLElement) markDraggable(node);
       }));
       this.scheduleDomOrder();
@@ -3325,24 +3339,26 @@ class YqOrderSettingTab extends PluginSettingTab {
       }));
     this.addDetails(persistSetting, "增删后立即保存顺序", [
       "开启（默认）：每次新建、删除、改名或移动后，插件都会把最新的目录顺序写入插件数据 data.json。",
-      "关闭：这些操作只改动内存里的顺序，等下一次必须保存的操作（拖拽排序、更换或修复 GUID、跨 Vault 复制、保存设置）或插件卸载时才一起写入。",
+      "关闭：这些操作只改动内存里的顺序，等下一次必须保存的操作（例如更换或修复 GUID、保存设置）或插件卸载时才一起写入。",
       "关闭可以减少磁盘写入，降低多设备同步（Obsidian Sync 等）产生冲突的概率；代价是 Obsidian 异常退出时，自上次保存以来的增删改名顺序可能丢失。",
-      "拖拽排序不受这个开关影响，始终立即保存。",
+      ...(this.plugin.supportsTreeDrag ? ["拖拽排序不受这个开关影响，始终立即保存。"] : []),
     ]);
 
     section("文件树交互");
-    const dragSetting = new Setting(containerEl)
-      .setName("启用文件树拖拽")
-      .setDesc("开启后可在文件树里拖拽调整顺序。")
-      .addToggle((toggle) => toggle.setValue(this.plugin.data.settings.enableDrag).onChange(async (value) => {
-        this.plugin.data.settings.enableDrag = value;
-        await this.plugin.saveSettings();
-      }));
-    this.addDetails(dragSetting, "启用文件树拖拽", [
-      "拖到标题行的上 30% 或下 30% 可精确插入到目标上方或下方；拖到中间 40% 可移入文件夹或文件夹笔记。",
-      "拖动过程中会显示插入线和动作提示，松手后立即生效。",
-      "刚完成的拖拽可用命令“撤销上一次语雀拖拽”还原。",
-    ]);
+    if (this.plugin.supportsTreeDrag) {
+      const dragSetting = new Setting(containerEl)
+        .setName("启用文件树拖拽")
+        .setDesc("开启后可在文件树里拖拽调整顺序。")
+        .addToggle((toggle) => toggle.setValue(this.plugin.data.settings.enableDrag).onChange(async (value) => {
+          this.plugin.data.settings.enableDrag = value;
+          await this.plugin.saveSettings();
+        }));
+      this.addDetails(dragSetting, "启用文件树拖拽", [
+        "拖到标题行的上 30% 或下 30% 可精确插入到目标上方或下方；拖到中间 40% 可移入文件夹或文件夹笔记。",
+        "拖动过程中会显示插入线和动作提示，松手后立即生效。",
+        "刚完成的拖拽可用命令“撤销上一次语雀拖拽”还原。",
+      ]);
+    }
     const mergeSetting = new Setting(containerEl)
       .setName("合并展示配对文件夹笔记")
       .setDesc("把配对的文件夹笔记合并到一行显示。")
@@ -3418,7 +3434,7 @@ class YqOrderSettingTab extends PluginSettingTab {
       });
     }
 
-    section("旧库接管与跨库迁移");
+    section(this.plugin.supportsLocalCopy ? "旧库接管与跨库迁移" : "旧库接管");
     const legacySetting = new Setting(containerEl)
       .setName("接管历史 Obsidian Vault")
       .setDesc("为没有 GUID 的旧库补齐 GUID 并重建目录索引。")
@@ -3427,14 +3443,16 @@ class YqOrderSettingTab extends PluginSettingTab {
       "适用于没有 GUID、没有插件 data.json 的旧库。",
       "补全缺失的 GUID 与目录索引，并按当前显示结构重建顺序；不移动或重命名文件。",
     ]);
-    const transferSetting = new Setting(containerEl)
-      .setName("跨Vault合并（自动复制）")
-      .setDesc("从另一个 Vault 或目录复制文件与顺序，冲突可替换、重命名或编号。")
-      .addButton(button => button.setButtonText("跨Vault合并（自动复制）").onClick(() => this.plugin.openLocalCopy()));
-    this.addDetails(transferSetting, "跨Vault合并（自动复制）", [
-      "选择源库和当前库中的目标目录，预检同名冲突后再执行；支持整项替换、重命名和编号。",
-      "每次操作会在插件目录生成 local-copy-* 备份与记录文件夹。",
-      "确认复制结果和排序都正常、且不再需要恢复记录后，可以删除对应的 local-copy-* 文件夹（例如 local-copy-DJKYhp）；不要删除插件目录中正在使用的 data.json。",
-    ]);
+    if (this.plugin.supportsLocalCopy) {
+      const transferSetting = new Setting(containerEl)
+        .setName("跨Vault合并（自动复制）")
+        .setDesc("从另一个 Vault 或目录复制文件与顺序，冲突可替换、重命名或编号。")
+        .addButton(button => button.setButtonText("跨Vault合并（自动复制）").onClick(() => this.plugin.openLocalCopy()));
+      this.addDetails(transferSetting, "跨Vault合并（自动复制）", [
+        "选择源库和当前库中的目标目录，预检同名冲突后再执行；支持整项替换、重命名和编号。",
+        "每次操作会在插件目录生成 local-copy-* 备份与记录文件夹。",
+        "确认复制结果和排序都正常、且不再需要恢复记录后，可以删除对应的 local-copy-* 文件夹（例如 local-copy-DJKYhp）；不要删除插件目录中正在使用的 data.json。",
+      ]);
+    }
   }
 }

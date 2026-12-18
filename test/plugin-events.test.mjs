@@ -22,7 +22,7 @@ const simpleYaml = text => Object.fromEntries(text.split(/\r?\n/).filter(line =>
 vm.runInNewContext(compiled.outputFiles[0].text, {
   module, exports: module.exports, document, console, setTimeout,
   crypto, btoa, TextEncoder, TextDecoder, window: { setTimeout, clearTimeout, require: name => name === 'fs' ? fs : path },
-  require: () => ({ Plugin, TFolder, TFile, Modal: class { open() {
+  require: () => ({ Platform: { isDesktopApp: true, isMobile: false }, Plugin, TFolder, TFile, Modal: class { open() {
     if (this.resolveChoice) { confirmationMessages.push(this.message); modalChoice.beforeResolve?.(); }
     this.resolveChoice?.(modalChoice.accept);
     this.resolveChoices?.(modalChoice.accept ? new Map(this.names.map(name => [name, { mode: modalChoice.copyMode }])) : null);

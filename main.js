@@ -1211,14 +1211,18 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     this.dropInProgress = false;
     this.handledRenames = /* @__PURE__ */ new WeakMap();
   }
+  // Keep device capabilities separate from preferences shared through data.json.
+  get supportsTreeDrag() {
+    return import_obsidian.Platform.isDesktopApp && !import_obsidian.Platform.isMobile;
+  }
+  get supportsLocalCopy() {
+    return import_obsidian.Platform.isDesktopApp && !import_obsidian.Platform.isMobile && typeof window.require === "function" && typeof this.app.vault.adapter.getBasePath === "function";
+  }
   async onload() {
     await this.loadInitialOrderData();
     this.registerEvent(this.app.vault.on("create", (file) => void this.handleCreate(file)));
     this.registerEvent(this.app.vault.on("delete", (file) => void this.handleDelete(file)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => void this.handleRename(file, oldPath)));
-    this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (this.ownsAutoCopyPath(file.path)) this.autoCopyLastEvent = Date.now();
-    }));
     this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, item) => this.addIdentityMenuItems(menu, item)));
     this.installPairedFolderNoteClickHandler();
@@ -1235,27 +1239,34 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     this.addCommand({ id: "initialize-local-order-data", name: "\u521D\u59CB\u5316\u672C\u5730\u76EE\u5F55\u987A\u5E8F", callback: () => void this.initializeLocalOrderData() });
     this.addCommand({ id: "reload-synced-order-data", name: "\u68C0\u67E5\u540C\u6B65\u540E\u7684\u6392\u5E8F\u6570\u636E", callback: () => void this.checkExternalOrderData(true) });
     this.addCommand({ id: "recover-order-data-from-memory", name: "\u4ECE\u5F53\u524D\u5185\u5B58\u6062\u590D\u6392\u5E8F\u6570\u636E", callback: () => this.confirmMemoryRecovery() });
-    this.addCommand({
-      id: "undo-last-yuque-drag",
-      name: "\u64A4\u9500\u4E0A\u4E00\u6B21\u8BED\u96C0\u62D6\u62FD",
-      checkCallback: (checking) => {
-        if (!this.lastDragUndo || this.undoInProgress || this.identityMaintenanceInProgress) return false;
-        if (!checking) void this.undoLastDrag();
-        return true;
-      }
-    });
+    if (this.supportsTreeDrag) {
+      this.addCommand({
+        id: "undo-last-yuque-drag",
+        name: "\u64A4\u9500\u4E0A\u4E00\u6B21\u8BED\u96C0\u62D6\u62FD",
+        checkCallback: (checking) => {
+          if (!this.lastDragUndo || this.undoInProgress || this.identityMaintenanceInProgress) return false;
+          if (!checking) void this.undoLastDrag();
+          return true;
+        }
+      });
+    }
     this.addCommand({ id: "check-duplicate-guids", name: "\u68C0\u6D4B\u5E76\u4FEE\u590D\u91CD\u590D GUID", callback: () => void this.checkDuplicateGuids(true) });
     this.addCommand({ id: "audit-unmanaged-items", name: "\u68C0\u6D4B\u5E76\u7EB3\u5165\u672A\u7BA1\u7406\u9879\u76EE", callback: () => void this.auditAndOfferManagement() });
-    this.addCommand({ id: "cross-vault-transfer", name: "\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09", callback: () => this.openLocalCopy() });
-    this.addCommand({ id: "copy-from-local-vault", name: "\u4ECE\u672C\u673A Vault\uFF0F\u76EE\u5F55\u81EA\u52A8\u590D\u5236", callback: () => this.openLocalCopy() });
-    this.addCommand({ id: "cancel-local-vault-copy", name: "\u53D6\u6D88\u6B63\u5728\u8FDB\u884C\u7684\u81EA\u52A8\u590D\u5236", checkCallback: (checking) => {
-      if (!this.autoCopyPreparing) return false;
-      if (!checking) {
-        this.autoCopyCancelled = true;
-        new import_obsidian.Notice("\u5C06\u5728\u5F53\u524D\u6587\u4EF6\u590D\u5236\u5B8C\u6210\u540E\u505C\u6B62\uFF1B\u5982\u5DF2\u66FF\u6362\uFF0C\u4F1A\u5C1D\u8BD5\u56DE\u6EDA");
-      }
-      return true;
-    } });
+    if (this.supportsLocalCopy) {
+      this.registerEvent(this.app.vault.on("modify", (file) => {
+        if (this.ownsAutoCopyPath(file.path)) this.autoCopyLastEvent = Date.now();
+      }));
+      this.addCommand({ id: "cross-vault-transfer", name: "\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09", callback: () => this.openLocalCopy() });
+      this.addCommand({ id: "copy-from-local-vault", name: "\u4ECE\u672C\u673A Vault\uFF0F\u76EE\u5F55\u81EA\u52A8\u590D\u5236", callback: () => this.openLocalCopy() });
+      this.addCommand({ id: "cancel-local-vault-copy", name: "\u53D6\u6D88\u6B63\u5728\u8FDB\u884C\u7684\u81EA\u52A8\u590D\u5236", checkCallback: (checking) => {
+        if (!this.autoCopyPreparing) return false;
+        if (!checking) {
+          this.autoCopyCancelled = true;
+          new import_obsidian.Notice("\u5C06\u5728\u5F53\u524D\u6587\u4EF6\u590D\u5236\u5B8C\u6210\u540E\u505C\u6B62\uFF1B\u5982\u5DF2\u66FF\u6362\uFF0C\u4F1A\u5C1D\u8BD5\u56DE\u6EDA");
+        }
+        return true;
+      } });
+    }
     this.addCommand({ id: "manage-selected-items", name: "\u9009\u62E9\u9879\u76EE\u5E76\u751F\u6210\u6216\u91CD\u65B0\u751F\u6210 GUID", callback: () => this.openIdentitySelection() });
     this.addCommand({ id: "replace-all-guids", name: "\u4E3A\u6574\u4E2A\u5E93\u66F4\u6362 GUID", callback: () => void this.replaceAllGuids(this.data.settings.guidBits, true) });
     this.addCommand({
@@ -2197,6 +2208,7 @@ ${file.path}`;
     return scope.roots.has(path.slice(prefix.length).split("/")[0]);
   }
   openLocalCopy() {
+    if (!this.supportsLocalCopy) return;
     if (!this.canMutateOrderData()) return;
     if (this.identityMaintenanceInProgress || this.autoCopyPreparing) {
       new import_obsidian.Notice("\u5DF2\u6709\u7EF4\u62A4\u6216\u590D\u5236\u4EFB\u52A1\u6B63\u5728\u8FDB\u884C");
@@ -2245,6 +2257,7 @@ ${file.path}`;
     modal.open();
   }
   async copyLocalDirectory(sourceInput, destination) {
+    if (!this.supportsLocalCopy) return;
     await this.checkExternalOrderData();
     if (!this.canMutateOrderData()) return;
     if (this.identityMaintenanceInProgress || this.autoCopyPreparing || !this.app.workspace.layoutReady) return;
@@ -3439,11 +3452,10 @@ ${file.path}`;
     const explorerChanged = this.explorerView !== view || this.explorerContainer !== container;
     this.explorerView = view;
     this.patchFileExplorer();
-    if (!this.explorerSetup) {
+    this.observeExplorerContainer(container);
+    if (this.supportsTreeDrag && !this.explorerSetup) {
       this.explorerSetup = true;
       this.installDragHandlers();
-    } else {
-      this.observeExplorerContainer(container);
     }
     if (explorerChanged) this.refreshExplorer();
   }
@@ -3535,8 +3547,6 @@ ${file.path}`;
     this.dragHintHeight = 0;
   }
   installDragHandlers() {
-    const explorerContainer = this.getExplorerContainer() || void 0;
-    if (explorerContainer) this.observeExplorerContainer(explorerContainer);
     this.registerDomEvent(document, "dragstart", (event) => {
       if (!this.data.settings.enableDrag) return;
       const item = this.explorerItem(event.target);
@@ -3601,9 +3611,9 @@ ${file.path}`;
       }
       root.querySelectorAll(".nav-file, .nav-folder").forEach((element) => element.setAttribute("draggable", "true"));
     };
-    markDraggable(container);
+    if (this.supportsTreeDrag) markDraggable(container);
     this.explorerObserver = new MutationObserver((records) => {
-      records.forEach((record) => record.addedNodes.forEach((node) => {
+      if (this.supportsTreeDrag) records.forEach((record) => record.addedNodes.forEach((node) => {
         if (node instanceof HTMLElement) markDraggable(node);
       }));
       this.scheduleDomOrder();
@@ -4041,20 +4051,22 @@ var YqOrderSettingTab = class extends import_obsidian.PluginSettingTab {
     }));
     this.addDetails(persistSetting, "\u589E\u5220\u540E\u7ACB\u5373\u4FDD\u5B58\u987A\u5E8F", [
       "\u5F00\u542F\uFF08\u9ED8\u8BA4\uFF09\uFF1A\u6BCF\u6B21\u65B0\u5EFA\u3001\u5220\u9664\u3001\u6539\u540D\u6216\u79FB\u52A8\u540E\uFF0C\u63D2\u4EF6\u90FD\u4F1A\u628A\u6700\u65B0\u7684\u76EE\u5F55\u987A\u5E8F\u5199\u5165\u63D2\u4EF6\u6570\u636E data.json\u3002",
-      "\u5173\u95ED\uFF1A\u8FD9\u4E9B\u64CD\u4F5C\u53EA\u6539\u52A8\u5185\u5B58\u91CC\u7684\u987A\u5E8F\uFF0C\u7B49\u4E0B\u4E00\u6B21\u5FC5\u987B\u4FDD\u5B58\u7684\u64CD\u4F5C\uFF08\u62D6\u62FD\u6392\u5E8F\u3001\u66F4\u6362\u6216\u4FEE\u590D GUID\u3001\u8DE8 Vault \u590D\u5236\u3001\u4FDD\u5B58\u8BBE\u7F6E\uFF09\u6216\u63D2\u4EF6\u5378\u8F7D\u65F6\u624D\u4E00\u8D77\u5199\u5165\u3002",
+      "\u5173\u95ED\uFF1A\u8FD9\u4E9B\u64CD\u4F5C\u53EA\u6539\u52A8\u5185\u5B58\u91CC\u7684\u987A\u5E8F\uFF0C\u7B49\u4E0B\u4E00\u6B21\u5FC5\u987B\u4FDD\u5B58\u7684\u64CD\u4F5C\uFF08\u4F8B\u5982\u66F4\u6362\u6216\u4FEE\u590D GUID\u3001\u4FDD\u5B58\u8BBE\u7F6E\uFF09\u6216\u63D2\u4EF6\u5378\u8F7D\u65F6\u624D\u4E00\u8D77\u5199\u5165\u3002",
       "\u5173\u95ED\u53EF\u4EE5\u51CF\u5C11\u78C1\u76D8\u5199\u5165\uFF0C\u964D\u4F4E\u591A\u8BBE\u5907\u540C\u6B65\uFF08Obsidian Sync \u7B49\uFF09\u4EA7\u751F\u51B2\u7A81\u7684\u6982\u7387\uFF1B\u4EE3\u4EF7\u662F Obsidian \u5F02\u5E38\u9000\u51FA\u65F6\uFF0C\u81EA\u4E0A\u6B21\u4FDD\u5B58\u4EE5\u6765\u7684\u589E\u5220\u6539\u540D\u987A\u5E8F\u53EF\u80FD\u4E22\u5931\u3002",
-      "\u62D6\u62FD\u6392\u5E8F\u4E0D\u53D7\u8FD9\u4E2A\u5F00\u5173\u5F71\u54CD\uFF0C\u59CB\u7EC8\u7ACB\u5373\u4FDD\u5B58\u3002"
+      ...this.plugin.supportsTreeDrag ? ["\u62D6\u62FD\u6392\u5E8F\u4E0D\u53D7\u8FD9\u4E2A\u5F00\u5173\u5F71\u54CD\uFF0C\u59CB\u7EC8\u7ACB\u5373\u4FDD\u5B58\u3002"] : []
     ]);
     section("\u6587\u4EF6\u6811\u4EA4\u4E92");
-    const dragSetting = new import_obsidian.Setting(containerEl).setName("\u542F\u7528\u6587\u4EF6\u6811\u62D6\u62FD").setDesc("\u5F00\u542F\u540E\u53EF\u5728\u6587\u4EF6\u6811\u91CC\u62D6\u62FD\u8C03\u6574\u987A\u5E8F\u3002").addToggle((toggle) => toggle.setValue(this.plugin.data.settings.enableDrag).onChange(async (value) => {
-      this.plugin.data.settings.enableDrag = value;
-      await this.plugin.saveSettings();
-    }));
-    this.addDetails(dragSetting, "\u542F\u7528\u6587\u4EF6\u6811\u62D6\u62FD", [
-      "\u62D6\u5230\u6807\u9898\u884C\u7684\u4E0A 30% \u6216\u4E0B 30% \u53EF\u7CBE\u786E\u63D2\u5165\u5230\u76EE\u6807\u4E0A\u65B9\u6216\u4E0B\u65B9\uFF1B\u62D6\u5230\u4E2D\u95F4 40% \u53EF\u79FB\u5165\u6587\u4EF6\u5939\u6216\u6587\u4EF6\u5939\u7B14\u8BB0\u3002",
-      "\u62D6\u52A8\u8FC7\u7A0B\u4E2D\u4F1A\u663E\u793A\u63D2\u5165\u7EBF\u548C\u52A8\u4F5C\u63D0\u793A\uFF0C\u677E\u624B\u540E\u7ACB\u5373\u751F\u6548\u3002",
-      "\u521A\u5B8C\u6210\u7684\u62D6\u62FD\u53EF\u7528\u547D\u4EE4\u201C\u64A4\u9500\u4E0A\u4E00\u6B21\u8BED\u96C0\u62D6\u62FD\u201D\u8FD8\u539F\u3002"
-    ]);
+    if (this.plugin.supportsTreeDrag) {
+      const dragSetting = new import_obsidian.Setting(containerEl).setName("\u542F\u7528\u6587\u4EF6\u6811\u62D6\u62FD").setDesc("\u5F00\u542F\u540E\u53EF\u5728\u6587\u4EF6\u6811\u91CC\u62D6\u62FD\u8C03\u6574\u987A\u5E8F\u3002").addToggle((toggle) => toggle.setValue(this.plugin.data.settings.enableDrag).onChange(async (value) => {
+        this.plugin.data.settings.enableDrag = value;
+        await this.plugin.saveSettings();
+      }));
+      this.addDetails(dragSetting, "\u542F\u7528\u6587\u4EF6\u6811\u62D6\u62FD", [
+        "\u62D6\u5230\u6807\u9898\u884C\u7684\u4E0A 30% \u6216\u4E0B 30% \u53EF\u7CBE\u786E\u63D2\u5165\u5230\u76EE\u6807\u4E0A\u65B9\u6216\u4E0B\u65B9\uFF1B\u62D6\u5230\u4E2D\u95F4 40% \u53EF\u79FB\u5165\u6587\u4EF6\u5939\u6216\u6587\u4EF6\u5939\u7B14\u8BB0\u3002",
+        "\u62D6\u52A8\u8FC7\u7A0B\u4E2D\u4F1A\u663E\u793A\u63D2\u5165\u7EBF\u548C\u52A8\u4F5C\u63D0\u793A\uFF0C\u677E\u624B\u540E\u7ACB\u5373\u751F\u6548\u3002",
+        "\u521A\u5B8C\u6210\u7684\u62D6\u62FD\u53EF\u7528\u547D\u4EE4\u201C\u64A4\u9500\u4E0A\u4E00\u6B21\u8BED\u96C0\u62D6\u62FD\u201D\u8FD8\u539F\u3002"
+      ]);
+    }
     const mergeSetting = new import_obsidian.Setting(containerEl).setName("\u5408\u5E76\u5C55\u793A\u914D\u5BF9\u6587\u4EF6\u5939\u7B14\u8BB0").setDesc("\u628A\u914D\u5BF9\u7684\u6587\u4EF6\u5939\u7B14\u8BB0\u5408\u5E76\u5230\u4E00\u884C\u663E\u793A\u3002").addToggle((toggle) => toggle.setValue(this.plugin.data.settings.mergePairedFolderNotes).onChange(async (value) => {
       this.plugin.data.settings.mergePairedFolderNotes = value;
       await this.plugin.saveSettings();
@@ -4100,17 +4112,19 @@ var YqOrderSettingTab = class extends import_obsidian.PluginSettingTab {
         new import_obsidian.Setting(containerEl).setName(new Date(backup.createdAt).toLocaleString()).setDesc(`${backup.count} \u9879\uFF0C${backup.bits} bit`).addButton((button) => button.setButtonText("\u6062\u590D").onClick(() => void this.plugin.restoreGuidBackup(backup)));
       });
     }
-    section("\u65E7\u5E93\u63A5\u7BA1\u4E0E\u8DE8\u5E93\u8FC1\u79FB");
+    section(this.plugin.supportsLocalCopy ? "\u65E7\u5E93\u63A5\u7BA1\u4E0E\u8DE8\u5E93\u8FC1\u79FB" : "\u65E7\u5E93\u63A5\u7BA1");
     const legacySetting = new import_obsidian.Setting(containerEl).setName("\u63A5\u7BA1\u5386\u53F2 Obsidian Vault").setDesc("\u4E3A\u6CA1\u6709 GUID \u7684\u65E7\u5E93\u8865\u9F50 GUID \u5E76\u91CD\u5EFA\u76EE\u5F55\u7D22\u5F15\u3002").addButton((button) => button.setButtonText("\u68C0\u67E5\u5E76\u63A5\u7BA1\u5386\u53F2\u5E93").onClick(() => void this.plugin.takeOverHistoricalVault()));
     this.addDetails(legacySetting, "\u63A5\u7BA1\u5386\u53F2 Obsidian Vault", [
       "\u9002\u7528\u4E8E\u6CA1\u6709 GUID\u3001\u6CA1\u6709\u63D2\u4EF6 data.json \u7684\u65E7\u5E93\u3002",
       "\u8865\u5168\u7F3A\u5931\u7684 GUID \u4E0E\u76EE\u5F55\u7D22\u5F15\uFF0C\u5E76\u6309\u5F53\u524D\u663E\u793A\u7ED3\u6784\u91CD\u5EFA\u987A\u5E8F\uFF1B\u4E0D\u79FB\u52A8\u6216\u91CD\u547D\u540D\u6587\u4EF6\u3002"
     ]);
-    const transferSetting = new import_obsidian.Setting(containerEl).setName("\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09").setDesc("\u4ECE\u53E6\u4E00\u4E2A Vault \u6216\u76EE\u5F55\u590D\u5236\u6587\u4EF6\u4E0E\u987A\u5E8F\uFF0C\u51B2\u7A81\u53EF\u66FF\u6362\u3001\u91CD\u547D\u540D\u6216\u7F16\u53F7\u3002").addButton((button) => button.setButtonText("\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09").onClick(() => this.plugin.openLocalCopy()));
-    this.addDetails(transferSetting, "\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09", [
-      "\u9009\u62E9\u6E90\u5E93\u548C\u5F53\u524D\u5E93\u4E2D\u7684\u76EE\u6807\u76EE\u5F55\uFF0C\u9884\u68C0\u540C\u540D\u51B2\u7A81\u540E\u518D\u6267\u884C\uFF1B\u652F\u6301\u6574\u9879\u66FF\u6362\u3001\u91CD\u547D\u540D\u548C\u7F16\u53F7\u3002",
-      "\u6BCF\u6B21\u64CD\u4F5C\u4F1A\u5728\u63D2\u4EF6\u76EE\u5F55\u751F\u6210 local-copy-* \u5907\u4EFD\u4E0E\u8BB0\u5F55\u6587\u4EF6\u5939\u3002",
-      "\u786E\u8BA4\u590D\u5236\u7ED3\u679C\u548C\u6392\u5E8F\u90FD\u6B63\u5E38\u3001\u4E14\u4E0D\u518D\u9700\u8981\u6062\u590D\u8BB0\u5F55\u540E\uFF0C\u53EF\u4EE5\u5220\u9664\u5BF9\u5E94\u7684 local-copy-* \u6587\u4EF6\u5939\uFF08\u4F8B\u5982 local-copy-DJKYhp\uFF09\uFF1B\u4E0D\u8981\u5220\u9664\u63D2\u4EF6\u76EE\u5F55\u4E2D\u6B63\u5728\u4F7F\u7528\u7684 data.json\u3002"
-    ]);
+    if (this.plugin.supportsLocalCopy) {
+      const transferSetting = new import_obsidian.Setting(containerEl).setName("\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09").setDesc("\u4ECE\u53E6\u4E00\u4E2A Vault \u6216\u76EE\u5F55\u590D\u5236\u6587\u4EF6\u4E0E\u987A\u5E8F\uFF0C\u51B2\u7A81\u53EF\u66FF\u6362\u3001\u91CD\u547D\u540D\u6216\u7F16\u53F7\u3002").addButton((button) => button.setButtonText("\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09").onClick(() => this.plugin.openLocalCopy()));
+      this.addDetails(transferSetting, "\u8DE8Vault\u5408\u5E76\uFF08\u81EA\u52A8\u590D\u5236\uFF09", [
+        "\u9009\u62E9\u6E90\u5E93\u548C\u5F53\u524D\u5E93\u4E2D\u7684\u76EE\u6807\u76EE\u5F55\uFF0C\u9884\u68C0\u540C\u540D\u51B2\u7A81\u540E\u518D\u6267\u884C\uFF1B\u652F\u6301\u6574\u9879\u66FF\u6362\u3001\u91CD\u547D\u540D\u548C\u7F16\u53F7\u3002",
+        "\u6BCF\u6B21\u64CD\u4F5C\u4F1A\u5728\u63D2\u4EF6\u76EE\u5F55\u751F\u6210 local-copy-* \u5907\u4EFD\u4E0E\u8BB0\u5F55\u6587\u4EF6\u5939\u3002",
+        "\u786E\u8BA4\u590D\u5236\u7ED3\u679C\u548C\u6392\u5E8F\u90FD\u6B63\u5E38\u3001\u4E14\u4E0D\u518D\u9700\u8981\u6062\u590D\u8BB0\u5F55\u540E\uFF0C\u53EF\u4EE5\u5220\u9664\u5BF9\u5E94\u7684 local-copy-* \u6587\u4EF6\u5939\uFF08\u4F8B\u5982 local-copy-DJKYhp\uFF09\uFF1B\u4E0D\u8981\u5220\u9664\u63D2\u4EF6\u76EE\u5F55\u4E2D\u6B63\u5728\u4F7F\u7528\u7684 data.json\u3002"
+      ]);
+    }
   }
 };

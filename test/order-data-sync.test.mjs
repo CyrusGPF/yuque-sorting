@@ -50,12 +50,30 @@ class Plugin {
   addSettingTab() {}
   registerInterval(id) { clearInterval(id); }
 }
+const Platform = { isDesktopApp: false, isMobile: true };
+const hostWindow = { setTimeout, clearTimeout, setInterval, clearInterval };
+class Setting {
+  constructor(container) { this.container = container; }
+  setName(name) { this.container.names.push(name); return this; }
+  setHeading() { this.container.headings.push(this.container.names.at(-1)); return this; }
+  setDesc() { return this; }
+  addToggle() { return this; }
+  addDropdown() { return this; }
+  addButton() { return this; }
+  addExtraButton() { return this; }
+}
 const module = { exports: {} };
 vm.runInNewContext(compiled.outputFiles[0].text, {
   module, exports: module.exports, console, setTimeout, clearTimeout, crypto, btoa,
   TextEncoder, TextDecoder, document: { visibilityState: 'visible' },
-  window: { setTimeout, clearTimeout, setInterval, clearInterval },
-  require: () => ({ Plugin, TFolder, TFile, Modal: class {}, PluginSettingTab: class {},
+  window: hostWindow,
+  HTMLElement: class {},
+  MutationObserver: class {
+    constructor(callback) { this.callback = callback; }
+    observe() {}
+    disconnect() {}
+  },
+  require: () => ({ Platform, Setting, Plugin, TFolder, TFile, Modal: class {}, PluginSettingTab: class {},
     Notice: class {}, normalizePath: value => value, parseYaml: () => ({}), stringifyYaml: () => '' }),
 });
 const PluginClass = module.exports.default;
@@ -243,3 +261,73 @@ test('both explicit conflict choices back up the discarded version first', async
     assert.deepEqual(JSON.parse(backups[0][1]).orderByFolder.A, choice === 'disk' ? ['b', 'a'] : ['a']);
   }
 });
+
+for (const [device, desktop, local] of [
+  ['mobile', false, false], ['desktop', true, true], ['desktop without local filesystem', true, false],
+]) {
+  test(device + ' exposes only supported features while keeping shared explorer updates', async t => {
+    t.after(() => {
+      Platform.isDesktopApp = false;
+      Platform.isMobile = true;
+      delete hostWindow.require;
+    });
+    Platform.isDesktopApp = desktop;
+    Platform.isMobile = !desktop;
+    if (desktop) hostWindow.require = () => assert.fail('unexpected native module load');
+    else Object.defineProperty(hostWindow, 'require', {
+      configurable: true, get() { assert.fail('mobile accessed window.require'); },
+    });
+    const state = fixture(JSON.stringify(data({ __root__: ['second', 'first'] })));
+    const { plugin } = state;
+    const commands = [], events = [], vaultEvents = [];
+    let tab, renders = 0, sorts = 0, scans = 0;
+    const containerEl = { querySelectorAll() { scans++; return []; } };
+    if (local) plugin.app.vault.adapter.getBasePath = () => '/vault';
+    plugin.app.vault.on = name => vaultEvents.push(name);
+    plugin.app.workspace = { on() {}, onLayoutReady() {}, getLeavesOfType: () => [{ view: { containerEl } }] };
+    plugin.addCommand = command => commands.push(command.id);
+    plugin.addSettingTab = value => { tab = value; };
+    plugin.registerDomEvent = (_, name) => events.push(name);
+    delete plugin.setupExplorer;
+    plugin.patchFileExplorer = () => {};
+    plugin.scheduleFolderNoteRender = () => renders++;
+    plugin.scheduleDomOrder = () => sorts++;
+    await plugin.onload();
+    plugin.setupExplorer();
+    plugin.explorerObserver.callback([{ addedNodes: [] }]);
+    assert.equal(sorts, 2);
+    assert.equal(renders, 2);
+    assert.equal(scans, desktop ? 1 : 0);
+    assert.ok(events.includes('click'));
+    for (const name of ['create', 'rename', 'delete']) assert.ok(vaultEvents.includes(name));
+    assert.equal(vaultEvents.includes('modify'), local);
+    for (const name of ['dragstart', 'dragover', 'drop', 'dragend']) assert.equal(events.includes(name), desktop);
+    assert.ok(commands.includes('reload-synced-order-data'));
+    assert.ok(commands.includes('restore-yuque-order-manifest'));
+    assert.equal(commands.includes('undo-last-yuque-drag'), desktop);
+    for (const id of ['cross-vault-transfer', 'copy-from-local-vault', 'cancel-local-vault-copy']) {
+      assert.equal(commands.includes(id), local);
+    }
+    tab.containerEl = { empty() {}, names: [], headings: [] };
+    tab.display();
+    const { names, headings } = tab.containerEl;
+    assert.deepEqual(headings, ['排序规则', '文件树交互', '语雀清单', 'GUID 管理', local ? '旧库接管与跨库迁移' : '旧库接管']);
+    plugin.getOrderDataStatus = () => 'waiting';
+    tab.containerEl = { empty() {}, names: [], headings: [] };
+    tab.display();
+    assert.deepEqual(tab.containerEl.headings, ['同步数据状态']);
+    delete plugin.getOrderDataStatus;
+    assert.equal(names.includes('启用文件树拖拽'), desktop);
+    assert.equal(names.includes('跨Vault合并（自动复制）'), local);
+    assert.ok(names.includes('合并展示配对文件夹笔记'));
+    assert.ok(names.includes('接管历史 Obsidian Vault'));
+    if (!local) {
+      plugin.checkExternalOrderData = () => assert.fail('unsupported copy entered preflight');
+      plugin.openLocalCopy();
+      await plugin.copyLocalDirectory('source', '');
+    }
+    assert.equal(plugin.data.settings.enableDrag, true);
+    assert.deepEqual([...plugin.data.orderByFolder.__root__], ['second', 'first']);
+    assert.equal(state.writes, 0);
+  });
+}

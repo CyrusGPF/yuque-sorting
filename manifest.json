@@ -1,9 +1,9 @@
 {
   "id": "yuque-sorting",
   "name": "yuque-sorting",
-  "version": "0.3.12",
+  "version": "0.3.13",
   "minAppVersion": "1.5.0",
   "description": "Use stable guid identities and a per-folder order list to reproduce Yuque-style document ordering.",
   "author": "CyrusGPF",
-  "isDesktopOnly": true
+  "isDesktopOnly": false
 }

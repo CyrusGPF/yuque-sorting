@@ -1,6 +1,6 @@
 # yuque-sorting
 
-yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https://github.com/CyrusGPF/chrome-extension-yuque) 使用的桌面端 Obsidian 插件。两个插件共同用于将语雀文档迁移到 Obsidian，并在 Obsidian 中提供类似语雀目录的使用体验。
+yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https://github.com/CyrusGPF/chrome-extension-yuque) 使用的 Obsidian 插件。两个插件共同用于将语雀文档迁移到 Obsidian，并在 Obsidian 中提供类似语雀目录的使用体验。
 
 配套的浏览器扩展复刻自 [Navyum/chrome-extension-yuque](https://github.com/Navyum/chrome-extension-yuque)，并根据个人使用需求修改了源码，增加了与本插件配合所需的导出身份和顺序清单。
 
@@ -11,6 +11,10 @@ yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https:/
 
 完整中文操作手册请参阅：[YuqueOut 与 Yuque Sorting 使用说明](./使用说明.md)。
 
+## 手机端（Android / iOS）
+
+0.3.13 起允许在手机端加载。请同步插件的 `data.json` 以沿用电脑端排序。手机端保留目录排序、文件增删改名与移动后的顺序维护、文件夹笔记和手动清单恢复。文件树拖拽、拖拽撤销和跨库自动复制仅在支持的桌面端提供。详见使用说明。
+
 ## Workflow
 
 1. In YuqueOut, choose 64-bit (default) or 72-bit GUIDs. Markdown identities and `_yuque_order.json` are generated automatically.
@@ -18,7 +22,7 @@ yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https:/
 3. Install this folder as `.obsidian/plugins/yuque-sorting/` and enable it. If `data.json` is absent, sync that file first or explicitly run **初始化本地目录顺序** for a genuinely new vault.
 4. Run **恢复原语雀目录顺序**. New export IDs adopt exported identities once; later explicit runs restore order only.
 
-## Precise drag and drop
+## Precise drag and drop (desktop)
 
 - Drop on the upper 30% of a title row to insert before it.
 - Drop on the lower 30% to insert after it.
