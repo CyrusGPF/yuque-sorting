@@ -25,7 +25,7 @@ yuque-sorting 是配合 [chrome-extension-yuque（YuqueOut 修改版）](https:/
 
 0.3.14 起，每台电脑和手机都可通过文件或文件夹菜单的“上移一位”“下移一位”调整共享顺序。手机长按项目打开菜单。拖拽、拖拽撤销和跨库自动复制仍仅限支持的桌面端。
 
-启用 Fast Note Sync 及配置同步时，请确保每台设备都加载新版插件并同步本插件的 data.json。启动及接收同步时读取已有顺序，避免用下载中的目录重建共享排序。详见使用说明。
+启用 Fast Note Sync 及配置同步时，请确保每台设备都加载同一新版插件，并同步本插件的 `data.json` 和全部 `yqs-*.json` 文件。启动及接收同步时读取已有顺序，避免用下载中的目录重建共享排序。详见使用说明。
 
 ## Workflow
 
@@ -81,4 +81,4 @@ npm run pack
 
 The build emits `main.js` beside `manifest.json` and `styles.css`, copies all three plugin artifacts into `dist/`, and deploys only those files to the configured test vault. Set `YUQUE_ORDER_TEST_PLUGIN_DIR` to override the default test-vault plugin directory. `data.json` and `guid-backups` are never copied or removed.
 
-To update a manually loaded plugin, take the whole `dist/` folder and copy its three files into `.obsidian/plugins/yuque-sorting/`. Preserve the vault-specific `data.json` and all `yqs-move-*.json` files. The latest order is projected from both.
+To update a manually loaded plugin, take the whole `dist/` folder and copy its three files into `.obsidian/plugins/yuque-sorting/`. Back up the entire plugin directory first. Preserve the vault-specific `data.json`, all `yqs-*.json` files, and backup files. The latest order is projected from the configuration and journal records.
