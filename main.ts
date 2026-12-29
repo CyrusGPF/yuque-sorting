@@ -58,7 +58,7 @@ import { sourceTransfer, yamlObject } from "./src/local-source";
 import { renderManifestRestoreView } from "./src/manifest-restore-view";
 import { mergeOrderData, validateStoredOrderData } from "./src/order-data-sync";
 import { OrderJournal, inverseAnchor, validateApplied } from "./src/order-journal";
-import { applyBatch, auditIndex, diffIndex, validateTombstones } from "./src/structure-log";
+import { applyBatch, auditIndex, diffIndex, pendingRestores, validateTombstones } from "./src/structure-log";
 import type { Rename } from "./src/structure-log";
 import type { Move } from "./src/order-journal";
 const MANIFEST_NAME = "_yuque_order.json";
@@ -370,10 +370,10 @@ export default class YqOrderDragPlugin extends Plugin {
 
   // A rename can leave both order arrays unchanged. Capture that intent along
   // with the final path and placement after all related vault events settle.
-  private async saveStructure(base: OrderData, raw: string): Promise<void> {
+  private async saveStructure(base: OrderData, raw: string, repair = false): Promise<void> {
     const count = this.renames.length;
     const desired = this.cloneOrderData(this.data);
-    const changes = diffIndex(base, desired, this.renames.slice(0, count));
+    const changes = repair ? pendingRestores(desired) : diffIndex(base, desired, this.renames.slice(0, count));
     if (!changes.length) {
       this.structurePending = false;
       this.renames.splice(0, count);
@@ -391,11 +391,18 @@ export default class YqOrderDragPlugin extends Plugin {
       time: Date.now(),
     });
     if (!preview) throw Error("结构变化无法安全合并，已保留本地修改");
+    auditIndex(preview);
+    // Full scans also initialize empty folders, which have no journal entries.
+    const populated = (orders: Record<string, string[]>) =>
+      Object.keys(orders).reduce<Record<string, string[]>>((out, key) => {
+        if (orders[key].length) out[key] = orders[key];
+        return out;
+      }, {});
     const equivalent = (a: Record<string, unknown>, b: Record<string, unknown>) =>
       Object.keys(a).length === Object.keys(b).length &&
       Object.keys(a).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
     if (
-      !equivalent(preview.orderByFolder, desired.orderByFolder) ||
+      !equivalent(populated(preview.orderByFolder), populated(desired.orderByFolder)) ||
       !equivalent(preview.fileGuids, desired.fileGuids) ||
       !equivalent(preview.folderGuids, desired.folderGuids)
     )
@@ -570,6 +577,7 @@ export default class YqOrderDragPlugin extends Plugin {
       ) {
         throw new Error("存在未处理的变化或记录，请检查同步后重试");
       }
+      auditIndex(this.data);
       const existing = this.parseOrderData(raw);
       if (
         !this.data.appliedMoves?.length ||
@@ -633,9 +641,27 @@ export default class YqOrderDragPlugin extends Plugin {
   }
 
   private maintaining = false;
+  private verifyRestoredItems(changes: ReturnType<typeof pendingRestores>): void {
+    const expected = new Map(changes.map(c => [c.guid, c]));
+    const seen = new Set<string>();
+    for (const item of this.app.vault.getAllLoadedFiles()) {
+      const guid = item instanceof TFile && isMarkdown(item)
+        ? this.readCachedFrontmatterGuid(item) : this.getItemGuidSync(item);
+      if (!guid || !expected.has(guid)) continue;
+      const c = expected.get(guid)!;
+      const parent = item.parent;
+      const map = item instanceof TFolder ? "folderGuids" : isMarkdown(item) ? null : "fileGuids";
+      if (seen.has(guid) || !parent || (parent.path !== "/" && parent.path && !this.data.folderGuids[parent.path]) ||
+          this.folderKeySync(parent) !== c.to || map !== c.map || (map && item.path !== c.path))
+        throw Error("恢复项目重复或位置不一致，已暂停写入");
+      seen.add(guid);
+    }
+    if (seen.size !== expected.size) throw Error("无法核实全部恢复项目，请等待索引和同步完成");
+  }
+
   private maintenanceIssue = "";
   private async maintainHistory(
-    action: "auto" | "create" | "verify" | "collect" | "retire" | "restore" | "resolve",
+    action: "repair" | "auto" | "create" | "verify" | "collect" | "retire" | "restore" | "resolve",
     target = "",
   ): Promise<string> {
     if (this.maintaining) throw Error("正在检查历史");
@@ -668,6 +694,15 @@ export default class YqOrderDragPlugin extends Plugin {
           JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)
         )
           throw Error("排序数据尚未稳定或校验失败");
+        if (action === "repair") {
+          if (!this.usesJournal || this.journal.skipped.size) throw Error("请先检查排序历史");
+          const changes = pendingRestores(this.data);
+          if (!changes.length) return "没有冲突的删除标记";
+          this.verifyRestoredItems(changes);
+          await this.saveStructure(this.storageBaseline!, raw, true);
+          auditIndex(this.data);
+          return "已修复 " + changes.length + " 个项目的删除标记";
+        }
         auditIndex(this.data);
         if (action === "resolve") {
           const record = this.journal.history.find((o) => o.id === target);
@@ -1105,6 +1140,11 @@ export default class YqOrderDragPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
     this.installPairedFolderNoteClickHandler();
     this.addCommand({ id: "reload-synced-order-data", name: "检查同步后的排序数据", callback: () => void this.checkExternalOrderData(true) });
+    this.addCommand({
+      id: "repair-live-tombstones", name: "核验并修复有效项目的删除标记",
+      callback: () => void this.maintainHistory("repair")
+        .then(message => new Notice(message)).catch(error => new Notice(String(error), 10000)),
+    });
     this.addCommand({ id: "order-history", name: "多设备排序与历史", callback: () => void this.openHistory() });
     this.registerOrderWriters();
     if (this.sharesOrder && this.app.metadataCache?.on) {
@@ -1684,6 +1724,18 @@ export default class YqOrderDragPlugin extends Plugin {
     }
     const base = this.storageBaseline;
     if (this.storageRaw !== null && base && JSON.stringify(this.data) === JSON.stringify(base)) return;
+    // Full reconciliation and settings saves can bypass changedTree().
+    // Never checkpoint a relisted identity without a matching restore log.
+    const restores = pendingRestores(this.data);
+    if (restores.length) {
+      if (!base || !this.usesJournal || !this.storageRaw || this.journal.skipped.size || pendingRestores(base).length)
+        throw Error("请先核验并修复有效项目的删除标记");
+      this.verifyRestoredItems(restores);
+      await this.saveStructure(base, this.storageRaw);
+      if (this.structurePending) return;
+      auditIndex(this.data);
+      if (JSON.stringify(this.data) === JSON.stringify(this.storageBaseline)) return;
+    }
     const nextRaw = JSON.stringify(this.data, null, 2);
     const expected = this.storageRaw;
     const path = this.orderDataPath();

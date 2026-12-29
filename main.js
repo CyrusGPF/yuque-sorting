@@ -1036,6 +1036,13 @@ function auditIndex(s) {
   const live = locations(s);
   if (Object.keys(s.tombstones || {}).some((id) => live.has(id))) throw Error("\u5220\u9664\u6807\u8BB0\u4E0E\u6709\u6548\u9879\u76EE\u51B2\u7A81");
 }
+function pendingRestores(s) {
+  const deleted = Object.keys(s.tombstones || {});
+  if (!deleted.length) return [];
+  const live = locations(s);
+  if (!deleted.some((id) => live.has(id))) return [];
+  return diffIndex({ orderByFolder: {}, tombstones: s.tombstones, generations: s.generations }, s).filter((c) => c.kind === "RESTORE");
+}
 function diffIndex(before, after, hints = []) {
   var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j;
   const a = locations(before), b = locations(after);
@@ -1098,7 +1105,15 @@ function applyBatch(base, op) {
       return null;
     }
     if (c.kind === "RESTORE" && deleted !== c.deletedBy) return null;
-    if (c.kind === "RESTORE") next.generations = { ...next.generations, [c.guid]: op.id };
+    if (c.kind === "RESTORE") {
+      if (!deleted) return null;
+      next.generations = { ...next.generations, [c.guid]: op.id };
+      if (loc) {
+        if (loc.parent !== c.to || loc.map !== c.map || loc.path !== c.path) return null;
+        delete next.tombstones[c.guid];
+        continue;
+      }
+    }
     if (deleted && c.kind !== "RESTORE") {
       if (c.kind === "DELETE" || c.kind === "MOVE" || c.kind === "RENAME") continue;
       return null;
@@ -1907,10 +1922,10 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
   }
   // A rename can leave both order arrays unchanged. Capture that intent along
   // with the final path and placement after all related vault events settle.
-  async saveStructure(base, raw) {
+  async saveStructure(base, raw, repair = false) {
     const count = this.renames.length;
     const desired = this.cloneOrderData(this.data);
-    const changes = diffIndex(base, desired, this.renames.slice(0, count));
+    const changes = repair ? pendingRestores(desired) : diffIndex(base, desired, this.renames.slice(0, count));
     if (!changes.length) {
       this.structurePending = false;
       this.renames.splice(0, count);
@@ -1927,8 +1942,13 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       time: Date.now()
     });
     if (!preview) throw Error("\u7ED3\u6784\u53D8\u5316\u65E0\u6CD5\u5B89\u5168\u5408\u5E76\uFF0C\u5DF2\u4FDD\u7559\u672C\u5730\u4FEE\u6539");
+    auditIndex(preview);
+    const populated = (orders) => Object.keys(orders).reduce((out, key3) => {
+      if (orders[key3].length) out[key3] = orders[key3];
+      return out;
+    }, {});
     const equivalent = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
-    if (!equivalent(preview.orderByFolder, desired.orderByFolder) || !equivalent(preview.fileGuids, desired.fileGuids) || !equivalent(preview.folderGuids, desired.folderGuids))
+    if (!equivalent(populated(preview.orderByFolder), populated(desired.orderByFolder)) || !equivalent(preview.fileGuids, desired.fileGuids) || !equivalent(preview.folderGuids, desired.folderGuids))
       throw Error("\u7ED3\u6784\u53D8\u66F4\u5305\u542B\u5176\u4ED6\u987A\u5E8F\u8C03\u6574\uFF0C\u8BF7\u5148\u68C0\u67E5\u76EE\u5F55");
     const before = JSON.stringify(this.data);
     this.structurePending = false;
@@ -2060,6 +2080,7 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       if (this.storageState !== "ready" || !raw || raw !== this.storageRaw || this.journal.invalid || this.journalRevision !== this.journal.revision || this.journal.skipped.size || JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline)) {
         throw new Error("\u5B58\u5728\u672A\u5904\u7406\u7684\u53D8\u5316\u6216\u8BB0\u5F55\uFF0C\u8BF7\u68C0\u67E5\u540C\u6B65\u540E\u91CD\u8BD5");
       }
+      auditIndex(this.data);
       const existing = this.parseOrderData(raw);
       if (!((_a = this.data.appliedMoves) == null ? void 0 : _a.length) || JSON.stringify(existing.appliedMoves) === JSON.stringify(this.data.appliedMoves))
         return;
@@ -2117,6 +2138,21 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
       await this.acceptExternalOrderData(next);
     });
   }
+  verifyRestoredItems(changes) {
+    const expected = new Map(changes.map((c) => [c.guid, c]));
+    const seen = /* @__PURE__ */ new Set();
+    for (const item of this.app.vault.getAllLoadedFiles()) {
+      const guid = item instanceof import_obsidian.TFile && isMarkdown(item) ? this.readCachedFrontmatterGuid(item) : this.getItemGuidSync(item);
+      if (!guid || !expected.has(guid)) continue;
+      const c = expected.get(guid);
+      const parent = item.parent;
+      const map = item instanceof import_obsidian.TFolder ? "folderGuids" : isMarkdown(item) ? null : "fileGuids";
+      if (seen.has(guid) || !parent || parent.path !== "/" && parent.path && !this.data.folderGuids[parent.path] || this.folderKeySync(parent) !== c.to || map !== c.map || map && item.path !== c.path)
+        throw Error("\u6062\u590D\u9879\u76EE\u91CD\u590D\u6216\u4F4D\u7F6E\u4E0D\u4E00\u81F4\uFF0C\u5DF2\u6682\u505C\u5199\u5165");
+      seen.add(guid);
+    }
+    if (seen.size !== expected.size) throw Error("\u65E0\u6CD5\u6838\u5B9E\u5168\u90E8\u6062\u590D\u9879\u76EE\uFF0C\u8BF7\u7B49\u5F85\u7D22\u5F15\u548C\u540C\u6B65\u5B8C\u6210");
+  }
   async maintainHistory(action, target = "") {
     if (this.maintaining) throw Error("\u6B63\u5728\u68C0\u67E5\u5386\u53F2");
     this.maintaining = true;
@@ -2134,6 +2170,15 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
         const raw = await this.readOrderDataRaw();
         if (this.journal.invalid || !raw || raw !== this.storageRaw || this.journalRevision !== this.journal.revision || JSON.stringify(this.data) !== JSON.stringify(this.storageBaseline))
           throw Error("\u6392\u5E8F\u6570\u636E\u5C1A\u672A\u7A33\u5B9A\u6216\u6821\u9A8C\u5931\u8D25");
+        if (action === "repair") {
+          if (!this.usesJournal || this.journal.skipped.size) throw Error("\u8BF7\u5148\u68C0\u67E5\u6392\u5E8F\u5386\u53F2");
+          const changes = pendingRestores(this.data);
+          if (!changes.length) return "\u6CA1\u6709\u51B2\u7A81\u7684\u5220\u9664\u6807\u8BB0";
+          this.verifyRestoredItems(changes);
+          await this.saveStructure(this.storageBaseline, raw, true);
+          auditIndex(this.data);
+          return "\u5DF2\u4FEE\u590D " + changes.length + " \u4E2A\u9879\u76EE\u7684\u5220\u9664\u6807\u8BB0";
+        }
         auditIndex(this.data);
         if (action === "resolve") {
           const record = this.journal.history.find((o) => o.id === target);
@@ -2436,6 +2481,11 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", () => this.setupExplorer()));
     this.installPairedFolderNoteClickHandler();
     this.addCommand({ id: "reload-synced-order-data", name: "\u68C0\u67E5\u540C\u6B65\u540E\u7684\u6392\u5E8F\u6570\u636E", callback: () => void this.checkExternalOrderData(true) });
+    this.addCommand({
+      id: "repair-live-tombstones",
+      name: "\u6838\u9A8C\u5E76\u4FEE\u590D\u6709\u6548\u9879\u76EE\u7684\u5220\u9664\u6807\u8BB0",
+      callback: () => void this.maintainHistory("repair").then((message) => new import_obsidian.Notice(message)).catch((error) => new import_obsidian.Notice(String(error), 1e4))
+    });
     this.addCommand({ id: "order-history", name: "\u591A\u8BBE\u5907\u6392\u5E8F\u4E0E\u5386\u53F2", callback: () => void this.openHistory() });
     this.registerOrderWriters();
     if (this.sharesOrder && ((_a = this.app.metadataCache) == null ? void 0 : _a.on)) {
@@ -2997,6 +3047,16 @@ var YqOrderDragPlugin = class extends import_obsidian.Plugin {
     }
     const base = this.storageBaseline;
     if (this.storageRaw !== null && base && JSON.stringify(this.data) === JSON.stringify(base)) return;
+    const restores = pendingRestores(this.data);
+    if (restores.length) {
+      if (!base || !this.usesJournal || !this.storageRaw || this.journal.skipped.size || pendingRestores(base).length)
+        throw Error("\u8BF7\u5148\u6838\u9A8C\u5E76\u4FEE\u590D\u6709\u6548\u9879\u76EE\u7684\u5220\u9664\u6807\u8BB0");
+      this.verifyRestoredItems(restores);
+      await this.saveStructure(base, this.storageRaw);
+      if (this.structurePending) return;
+      auditIndex(this.data);
+      if (JSON.stringify(this.data) === JSON.stringify(this.storageBaseline)) return;
+    }
     const nextRaw = JSON.stringify(this.data, null, 2);
     const expected = this.storageRaw;
     const path = this.orderDataPath();

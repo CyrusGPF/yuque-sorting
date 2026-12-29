@@ -119,6 +119,17 @@ export function auditIndex(s: Index): void {
   const live = locations(s);
   if (Object.keys(s.tombstones || {}).some((id) => live.has(id))) throw Error("删除标记与有效项目冲突");
 }
+// Derive ordinary RESTORE records even when an older snapshot already
+// contains the item. Callers must independently verify the live identities.
+export function pendingRestores(s: Index): Change[] {
+  const deleted = Object.keys(s.tombstones || {});
+  if (!deleted.length) return [];
+  const live = locations(s);
+  if (!deleted.some(id => live.has(id))) return [];
+  return diffIndex({ orderByFolder: {}, tombstones: s.tombstones, generations: s.generations }, s)
+    .filter(c => c.kind === "RESTORE");
+}
+
 export function diffIndex(before: Index, after: Index, hints: Rename[] = []): Change[] {
   const a = locations(before),
     b = locations(after);
@@ -191,7 +202,17 @@ export function applyBatch<T extends Index>(base: T, op: Structure | Revert): T 
       return null;
     }
     if (c.kind === "RESTORE" && deleted !== c.deletedBy) return null;
-    if (c.kind === "RESTORE") next.generations = { ...next.generations, [c.guid]: op.id };
+    if (c.kind === "RESTORE") {
+      if (!deleted) return null;
+      next.generations = { ...next.generations, [c.guid]: op.id };
+      // A legacy snapshot may already contain the exact restored placement.
+      // Keep its sibling order. A different live location is a real conflict.
+      if (loc) {
+        if (loc.parent !== c.to || loc.map !== c.map || loc.path !== c.path) return null;
+        delete next.tombstones[c.guid];
+        continue;
+      }
+    }
     if (deleted && c.kind !== "RESTORE") {
       if (c.kind === "DELETE" || c.kind === "MOVE" || c.kind === "RENAME") continue;
       return null;

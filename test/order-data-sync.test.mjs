@@ -799,3 +799,66 @@ test('automatic maintenance keeps quiet while syncing and does not rewrite confi
   assert.equal(a.writes, 1);
   assert.equal(plugin.journal.archive.devices.size, 1);
 });
+
+test('a forced scan restoring a deleted note journals RESTORE before persisting any snapshot', async () => {
+  const a = await journalPeer('A'), { plugin, root } = a;
+  const note = Object.assign(new TFile(), { path: 'note.md', name: 'note.md', extension: 'md', parent: root });
+  plugin.guidByPath.set(note.path, 'f-late');
+  await plugin.handleDelete(note);
+  await plugin.flushSave();
+  const token = plugin.data.tombstones['f-late'];
+  root.children.push(note);
+  plugin.app.vault.getAllLoadedFiles = () => [root, ...root.children];
+  plugin.app.metadataCache = { getFileCache: () => ({ frontmatter: { guid: 'f-late' } }) };
+  await plugin.reconcileVault(true);
+  assert.equal(plugin.data.tombstones['f-late'], undefined);
+  const op = plugin.journal.history.at(-1);
+  assert.equal(op.changes.find(c => c.guid === 'f-late').deletedBy, token);
+  assert.equal(plugin.data.generations['f-late'], op.id);
+  await plugin.loadInitialOrderData();
+  assert.deepEqual(Array.from(plugin.data.orderByFolder.__root__), ['d-a', 'f-b', 'd-c', 'f-late']);
+  await plugin.maintainHistory('verify');
+});
+
+test('verified legacy repair preserves order and unrelated deletions across peers and restart', async () => {
+  const a = await journalPeer('A'), b = await journalPeer('B');
+  const d = JSON.parse(a.raw);
+  d.tombstones = { 'f-b': 'X'.repeat(16), 'd-a': 'X'.repeat(16), gone: 'Y'.repeat(16) };
+  a.raw = b.raw = JSON.stringify(d);
+  await a.plugin.loadInitialOrderData();
+  await b.plugin.loadInitialOrderData();
+  await assert.rejects(a.plugin.maintainHistory('verify'), /删除标记/);
+  await a.plugin.maintainHistory('repair');
+  const op = a.plugin.journal.history[0];
+  assert.equal(op.changes.length, 2);
+  assert.ok(op.changes.every(c => c.kind === 'RESTORE' && c.deletedBy === d.tombstones[c.guid]));
+  replicate(a, b);
+  await b.plugin.checkExternalOrderData();
+  await a.plugin.loadInitialOrderData();
+  for (const { plugin } of [a, b]) {
+    await plugin.maintainHistory('verify');
+    await plugin.maintainHistory('repair');
+    assert.equal(plugin.journal.history.length, 1);
+    assert.equal(plugin.journal.skipped.size, 0);
+    assert.deepEqual(JSON.parse(JSON.stringify(plugin.data.orderByFolder)), d.orderByFolder);
+    assert.deepEqual({ ...plugin.data.tombstones }, { gone: d.tombstones.gone });
+    assert.equal(plugin.data.generations['f-b'], op.id);
+  }
+  await a.plugin.saveCompatibilitySnapshot();
+  assert.equal(JSON.parse(a.raw).generations['d-a'], op.id);
+  await a.plugin.maintainHistory('create');
+});
+
+test('repair refuses unverified, duplicate and misplaced live identities', async () => {
+  const a = await journalPeer('A'), { plugin, root, image } = a;
+  const d = JSON.parse(a.raw);
+  d.tombstones = { 'f-b': 'X'.repeat(16) };
+  const raw = a.raw = JSON.stringify(d);
+  await plugin.loadInitialOrderData();
+  for (const items of [[], [image, image], [Object.assign(new TFile(), image, { parent: root.children[0] })]]) {
+    plugin.app.vault.getAllLoadedFiles = () => items;
+    await assert.rejects(plugin.maintainHistory('repair'), /恢复项目/);
+    assert.equal(a.raw, raw);
+    assert.equal(plugin.journal.history.length, 0);
+  }
+});

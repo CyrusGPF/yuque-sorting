@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OrderJournal, parseOperation } from '../src/order-journal.ts';
-import { applyBatch, diffIndex, auditIndex } from '../src/structure-log.ts';
+import { applyBatch, diffIndex, auditIndex, pendingRestores } from '../src/structure-log.ts';
 
 const id = (n) => String(n).padStart(15, '0'),
   dir = 'plugins',
@@ -245,4 +245,24 @@ test('a delete sent before restoration cannot delete a later generation of a GUI
   assert.deepEqual(stale, restored);
   const actual = applyBatch(stale, { ...body(stale, gone), id: id(32) });
   assert.equal(actual.tombstones.b, id(32));
+});
+
+test('legacy restore replays on a deleted peer, rejects mismatches and fences late deletes', () => {
+  const a = base(), b = base();
+  b.orderByFolder.root = ['a', 'c'];
+  b.fileGuids = {};
+  const deletion = body(a, b);
+  const deleted = applyBatch(a, deletion);
+  const legacy = { ...a, tombstones: deleted.tombstones };
+  const repair = { ...deletion, id: id(23), changes: pendingRestores(legacy) };
+  for (const snapshot of [deleted, legacy]) {
+    const restored = applyBatch(snapshot, repair);
+    auditIndex(restored);
+    assert.deepEqual(restored.orderByFolder, a.orderByFolder);
+    assert.deepEqual(restored.fileGuids, a.fileGuids);
+    assert.deepEqual(applyBatch(restored, deletion), restored);
+    assert.deepEqual(pendingRestores(restored), []);
+  }
+  assert.equal(applyBatch({ ...legacy, fileGuids: { 'else.gif': 'b' } }, repair), null);
+  assert.equal(applyBatch({ ...legacy, tombstones: { b: id(99) } }, repair), null);
 });
